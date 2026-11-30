@@ -11,7 +11,7 @@ import {
     dbGetVendors,   dbInsertVendor,   dbUpdateVendor,   dbDeleteVendor,
     dbGetComponents,dbInsertComponent,dbUpdateComponent,dbDeleteComponent,
     dbGetProcesses, dbInsertProcess,  dbUpdateProcess,  dbDeleteProcess,
-    dbGetStyleModels, dbInsertStyleModel, dbUpdateStyleModel, dbDeleteStyleModel, dbUpsertStyleModelsBatch,
+    dbGetStyleModels, dbInsertStyleModel, dbUpdateStyleModel, dbDeleteStyleModel, dbUpsertStyleModelsBatch, dbSyncModelToSubcontInspections,
 } from './db.js';
 import { showAlert, showConfirm } from './dialog.js';
 
@@ -1263,20 +1263,28 @@ function renderModelsTable() {
 
 async function handleModelSubmit(e) {
     e.preventDefault();
-    const styleNumber = document.getElementById('admin-model-style-number').value.trim();
+    const styleNumber = document.getElementById('admin-model-style-number').value.trim().toUpperCase();
     const modelName   = document.getElementById('admin-model-model-name').value.trim();
     if (!styleNumber || !modelName) return;
     try {
+        const isEdit = Boolean(editingModelId);
         if (editingModelId) {
             await dbUpdateStyleModel(editingModelId, { style_number: styleNumber, model_name: modelName });
         } else {
             await dbInsertStyleModel({ style_number: styleNumber, model_name: modelName });
         }
-        const updated = await dbGetStyleModels();
+        const [updated, syncedCount] = await Promise.all([
+            dbGetStyleModels(),
+            dbSyncModelToSubcontInspections([{ style_number: styleNumber, model_name: modelName }]),
+        ]);
         saveStyleModels(updated);
         cancelModelEdit();
         renderModelsTab();
-        await showAlert(editingModelId ? 'Model diperbarui.' : 'Model ditambahkan.', 'success', 'Berhasil');
+        if (typeof window.__populateStyleDatalist === 'function') window.__populateStyleDatalist();
+        if (typeof window.loadInspectionResults === 'function') window.loadInspectionResults({ customRange: true, showNotice: false, silent: true });
+        if (typeof window.loadSubcontInspectionLog === 'function' && currentSubcontLogSessions.length > 0) window.loadSubcontInspectionLog();
+        const extraMsg = syncedCount > 0 ? ` (${syncedCount} sesi inspeksi ikut disinkronkan)` : '';
+        await showAlert((isEdit ? 'Model diperbarui.' : 'Model ditambahkan.') + extraMsg, 'success', 'Berhasil');
     } catch (err) {
         await showAlert(`Gagal menyimpan: ${err.message}`, 'error', 'Error');
     }
@@ -1355,8 +1363,12 @@ async function handleModelsBatchConfirm() {
     const btn = document.getElementById('admin-models-batch-confirm-btn');
     if (btn) { btn.disabled = true; btn.textContent = 'Uploading...'; }
     try {
-        await dbUpsertStyleModelsBatch(modelsBatchPreview);
-        const updated = await dbGetStyleModels();
+        const batchPairs = [...modelsBatchPreview];
+        await dbUpsertStyleModelsBatch(batchPairs);
+        const [updated, syncedCount] = await Promise.all([
+            dbGetStyleModels(),
+            dbSyncModelToSubcontInspections(batchPairs),
+        ]);
         saveStyleModels(updated);
         modelsBatchPreview = [];
         document.getElementById('admin-models-batch-preview').classList.add('hidden');
@@ -1364,7 +1376,11 @@ async function handleModelsBatchConfirm() {
         const fileInput = document.getElementById('admin-models-batch-file');
         if (fileInput) fileInput.value = '';
         renderModelsTab();
-        await showAlert(`${updated.length} model berhasil disimpan!`, 'success', 'Upload Berhasil');
+        if (typeof window.__populateStyleDatalist === 'function') window.__populateStyleDatalist();
+        if (typeof window.loadInspectionResults === 'function') window.loadInspectionResults({ customRange: true, showNotice: false, silent: true });
+        if (typeof window.loadSubcontInspectionLog === 'function' && currentSubcontLogSessions.length > 0) window.loadSubcontInspectionLog();
+        const extraMsg = syncedCount > 0 ? ` (${syncedCount} sesi inspeksi ikut disinkronkan)` : '';
+        await showAlert(`${updated.length} model berhasil disimpan!${extraMsg}`, 'success', 'Upload Berhasil');
     } catch (err) {
         await showAlert(`Gagal upload batch: ${err.message}`, 'error', 'Error');
     } finally {
@@ -1916,6 +1932,9 @@ window.saveEditSubcontSession = async function(event) {
         alert('Sesi inspeksi subcont berhasil diperbarui!');
         window.closeEditSubcontModal();
         await window.loadSubcontInspectionLog();
+        if (typeof window.loadInspectionResults === 'function') {
+            window.loadInspectionResults({ customRange: true, showNotice: false, silent: true });
+        }
     } catch (err) {
         console.error(err);
         alert('Gagal memperbarui sesi: ' + (err.message || err));
@@ -1936,6 +1955,9 @@ window.deleteSubcontSession = async function(rawSessionId) {
 
         alert('Sesi inspeksi berhasil dihapus!');
         await window.loadSubcontInspectionLog();
+        if (typeof window.loadInspectionResults === 'function') {
+            window.loadInspectionResults({ customRange: true, showNotice: false, silent: true });
+        }
     } catch (err) {
         console.error(err);
         alert('Gagal menghapus sesi: ' + (err.message || err));

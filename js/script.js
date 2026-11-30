@@ -1,11 +1,11 @@
-import { supabase } from './db.js';
+import { supabase, dbGetStyleModels } from './db.js';
 // ===========================================
 // 1. Deklarasi Variabel Global dan DOM References (Modifikasi)
 // ===========================================
 const GAS_EVIDENCE_URL = 'https://script.google.com/macros/s/AKfycbxt5mmTI3bTAFMpaDo6VgVoKk8raDecfOoCbqsZgdK1-BwErb-VHROC0RSj8O8NYoR-JA/exec';
 // --- IMPOR DATABASE DARI FILE TERPISAH ---
 import { requireAuth, getUser, signOut, UI_TEST_MODE, ROLES } from './auth.js';
-import { renderDefectButtons, getDefects, renderVendorOptions, getVendors, getUsers, getComponents, getProcesses, syncAllFromSupabase, getStyleModelDatabaseMap, getStyleModels } from './admin.js';
+import { renderDefectButtons, getDefects, renderVendorOptions, getVendors, getUsers, getComponents, getProcesses, syncAllFromSupabase, getStyleModelDatabaseMap, getStyleModels, saveStyleModels } from './admin.js';
 import { showAlert, showConfirm } from './dialog.js';
 
 let totalInspected = 0;
@@ -2762,9 +2762,11 @@ async function initApp() {
     // Sync catalog dari Supabase ke localStorage cache (agar defect buttons & dropdowns terisi)
     try { await syncAllFromSupabase(); } catch (e) { console.warn('Catalog sync failed, menggunakan cache:', e); }
     currentUserAssignedVendors = resolveAssignedVendors(user);
+    window.__populateStyleDatalist = populateStyleDatalist;
     if (userRole === ROLES.VENDOR && typeof window.showView === 'function') {
         window.showView('inspection-result');
     }
+    initInspectionResultRealtime();
     populateStyleDatalist();
     renderStyleTags(true);
 
@@ -3297,9 +3299,83 @@ function setReinspectionFieldLocks(locked) {
     });
 }
 
+let realtimeResultChannel = null;
+let realtimeRefreshTimer = null;
+let realtimeSubscribed = false;
+let pendingModelSync = false;
+
+function resolveSessionModelName(styleStr, rawModel, modelMap) {
+    const map = modelMap || getStyleModelDatabaseMap();
+    const styles = String(styleStr || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+    const models = String(rawModel || '').split(',').map(m => m.trim());
+
+    if (!styles.length) return rawModel || '';
+
+    const resolved = styles.map((st, idx) => {
+        const existing = models[idx] || '';
+        const isMissing = !existing || existing === '—' || existing === '-';
+        if (!isMissing) return existing;
+        return map[st] || existing || '—';
+    });
+    return resolved.join(', ');
+}
+
+function isInspectionResultViewVisible() {
+    const view = document.getElementById('view-inspection-result');
+    return Boolean(view && !view.classList.contains('hidden'));
+}
+
+function scheduleRealtimeResultRefresh({ syncModels = false } = {}) {
+    if (syncModels) pendingModelSync = true;
+    if (realtimeRefreshTimer) clearTimeout(realtimeRefreshTimer);
+    realtimeRefreshTimer = setTimeout(async () => {
+        const shouldSyncModels = pendingModelSync;
+        pendingModelSync = false;
+        try {
+            if (shouldSyncModels && !UI_TEST_MODE) {
+                const freshModels = await dbGetStyleModels();
+                saveStyleModels(freshModels);
+                populateStyleDatalist();
+            }
+            if (isInspectionResultViewVisible()) {
+                await window.loadInspectionResults({ customRange: true, showNotice: false, silent: true });
+            }
+        } catch (err) {
+            console.warn('[Realtime Sync] Gagal refresh otomatis:', err);
+        }
+    }, 450);
+}
+
+function initInspectionResultRealtime() {
+    if (UI_TEST_MODE || !supabase || realtimeResultChannel) return;
+
+    try {
+        realtimeResultChannel = supabase
+            .channel('subcont-inspection-result-realtime')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'subcont_inspections' }, () => {
+                scheduleRealtimeResultRefresh({ syncModels: false });
+            })
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'style_models' }, () => {
+                scheduleRealtimeResultRefresh({ syncModels: true });
+            })
+            .subscribe((status) => {
+                realtimeSubscribed = status === 'SUBSCRIBED';
+            });
+
+        // Fallback polling ringan 30 detik jika Realtime publication belum diaktifkan di Supabase
+        setInterval(() => {
+            if (!realtimeSubscribed && !document.hidden && isInspectionResultViewVisible()) {
+                scheduleRealtimeResultRefresh({ syncModels: true });
+            }
+        }, 30000);
+    } catch (err) {
+        console.warn('[Realtime Sync] Tidak dapat menginisialisasi channel:', err);
+    }
+}
+
 /** Load Inspection Results (default max 14 days back) from Supabase */
 window.loadInspectionResults = async function (options = {}) {
-    const { customRange = false, showNotice = true } = options || {};
+    const { customRange = false, showNotice = true, silent = false } = options || {};
     const gallery = document.getElementById('inspection-result-gallery');
     const dateStartEl = document.getElementById('inspection-result-date-start');
     const dateEndEl = document.getElementById('inspection-result-date-end');
@@ -3315,7 +3391,7 @@ window.loadInspectionResults = async function (options = {}) {
     loadedResultRangeStart = queryStart || null;
     loadedResultRangeEnd = queryEnd || toLocalDateString(new Date());
 
-    if (gallery) {
+    if (gallery && !silent) {
         gallery.innerHTML = `
             <div class="col-span-full flex flex-col items-center justify-center py-16 text-slate-400">
                 <span class="material-symbols-outlined text-4xl animate-spin mb-3 text-emerald-400">sync</span>
@@ -3383,6 +3459,7 @@ window.loadInspectionResults = async function (options = {}) {
                 from += batch.length;
             }
 
+            const modelMap = getStyleModelDatabaseMap();
             allInspectionSessions = (sessData || []).map(row => ({
                 sessionId: row.session_id,
                 timestamp: row.timestamp || row.created_at,
@@ -3395,7 +3472,7 @@ window.loadInspectionResults = async function (options = {}) {
                 component: row.component || '',
                 process: row.process || '',
                 styleNumber: row.style_number || '',
-                modelName: row.model || '',
+                modelName: resolveSessionModelName(row.style_number, row.model, modelMap),
                 qtyIncoming: Number(row.qty_incoming) || 0,
                 qtyInspect: Number(row.qty_inspect) || 0,
                 pass: Number(row.qty_pass) || 0,

@@ -267,3 +267,63 @@ export async function dbDeleteStyleModel(id) {
     unwrap(await db.from('style_models').delete().eq('id', id), 'deleteStyleModel');
 }
 
+/**
+ * Sinkronkan perubahan master style_models ke seluruh baris subcont_inspections
+ * yang memiliki style_number terkait (termasuk multi-style dipisah koma).
+ */
+export async function dbSyncModelToSubcontInspections(pairs) {
+    const styleModelMap = new Map();
+    (pairs || []).forEach(p => {
+        const st = String(p?.style_number || '').trim().toUpperCase();
+        const mn = String(p?.model_name || '').trim();
+        if (st && mn) styleModelMap.set(st, mn);
+    });
+    if (styleModelMap.size === 0) return 0;
+
+    let allRows = [];
+    let page = 0;
+    const pageSize = 1000;
+    while (true) {
+        const from = page * pageSize;
+        const to = from + pageSize - 1;
+        const res = await db
+            .from('subcont_inspections')
+            .select('session_id, style_number, model')
+            .not('style_number', 'is', null)
+            .range(from, to);
+        const data = unwrap(res, 'syncModelToSubcontFetch');
+        if (!data || data.length === 0) break;
+        allRows = allRows.concat(data);
+        if (data.length < pageSize) break;
+        page++;
+    }
+
+    const updates = [];
+    allRows.forEach(row => {
+        const styles = String(row.style_number || '').split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+        if (!styles.some(st => styleModelMap.has(st))) return;
+
+        const existingModels = String(row.model || '').split(',').map(m => m.trim());
+        const resolvedModels = styles.map((st, idx) => styleModelMap.get(st) || existingModels[idx] || '—');
+        const newModel = resolvedModels.join(', ');
+        if (newModel !== String(row.model || '')) {
+            updates.push({ session_id: row.session_id, model: newModel });
+        }
+    });
+
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < updates.length; i += 20) {
+        const chunk = updates.slice(i, i + 20);
+        await Promise.all(chunk.map(u =>
+            unwrap(
+                db.from('subcont_inspections')
+                    .update({ model: u.model, updated_at: nowIso })
+                    .eq('session_id', u.session_id),
+                'syncModelToSubcontUpdate'
+            )
+        ));
+    }
+
+    return updates.length;
+}
+

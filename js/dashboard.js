@@ -918,6 +918,9 @@ window.approveSubcontLeader = async function (id) {
         }
 
         renderLeaderMonitor();
+        if (typeof window.loadInspectionResults === 'function') {
+            window.loadInspectionResults({ customRange: true, showNotice: false, silent: true });
+        }
     } catch (err) {
         console.error('approveSubcontLeader error:', err);
         alert('Gagal menyetujui lot: ' + err.message);
