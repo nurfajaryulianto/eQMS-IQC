@@ -4,7 +4,7 @@
 
 import { requireMaterialRole, materialLogout, MATERIAL_TEST_MODE, MATERIAL_ROLES, supabase, nikToEmail } from './auth.js';
 import { showAlert } from '../dialog.js';
-import './inspection-log.js?v=20260922_expand1';
+import './inspection-log.js';
 import {
     apiGetMasterData, apiUpdateMasterData, apiDeleteMasterData, apiBulkUpsertMasterData,
     apiPassAll, apiCancelPassAll, apiGetInspectionData, apiDeleteInspection,
@@ -12,7 +12,7 @@ import {
     apiGetUsers, apiSaveUser, apiDeleteUser,
     apiSubmitClaim, apiGetClaims,
     getCurrentUserMeta, apiReleaseMaterialToProduction
-} from './api.js?v=20260928_fix1';
+} from './api.js';
 
 // ─── STATE ───────────────────────────────────────────────────
 let allMasterData = [];
@@ -245,7 +245,7 @@ window.renderMasterTable = function () {
     if (!tbody) return;
 
     if (!filtered.length) {
-        tbody.innerHTML = `<tr><td colspan="8" style="padding:48px;text-align:center;">
+        tbody.innerHTML = `<tr><td colspan="9" style="padding:48px;text-align:center;">
             <div style="color:#94a3b8;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:6px;">
                 <span class="material-symbols-outlined" style="font-size:32px;">inbox</span>
                 Tidak ada data yang sesuai filter pencarian.
@@ -286,15 +286,16 @@ window.renderMasterTable = function () {
         const claimBtn = hasInspection
             ? `<button onclick="window.openClaimModal(${d.row_idx || d.id})" title="Ajukan Klaim" style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);color:#f87171;border-radius:6px;padding:4px 7px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:all 0.15s;" onmouseover="this.style.background='rgba(239,68,68,0.22)'" onmouseout="this.style.background='rgba(239,68,68,0.12)'"><span class='material-symbols-outlined' style='font-size:14px;'>flag</span></button>`
             : `<span style='color:rgba(255,255,255,0.2);font-size:11px;'>—</span>`;
-        const releaseAdminBtn = d.status !== 'done'
+        const isPending = !isDone && !isWaiting && stepsDone === 0 && d.status !== 'in-progress';
+        const releaseAdminBtn = !isDone
             ? `<button onclick="window.adminReleaseMasterRow('${d.id}','${esc(d.po_number)}','${esc(d.material_name)}')" title="Rilis ke Produksi (Ready to Deliver by Admin)" style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);color:#34d399;border-radius:6px;padding:4px 7px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:all 0.15s;" onmouseover="this.style.background='rgba(16,185,129,0.25)'" onmouseout="this.style.background='rgba(16,185,129,0.12)'"><span class='material-symbols-outlined' style='font-size:14px;'>local_shipping</span></button>`
             : `<span title="Dirilis oleh: ${esc(d.released_by || 'Admin')}&#10;Catatan: ${esc(d.release_notes || '—')}" style="color:#34d399;display:inline-flex;align-items:center;justify-content:center;padding:4px 6px;cursor:help;"><span class='material-symbols-outlined' style='font-size:16px;'>verified</span></span>`;
-        const isPassAllOrDone = d.status === 'done' || Boolean(d.released_by);
+        const isPassAllOrDone = isDone;
         const cancelPassBtn = isPassAllOrDone
             ? `<button onclick="window.cancelPassAllMasterRow('${d.id}','${esc(d.po_number)}')" title="Batalkan Pass All / Release (Kembalikan ke Pending)" style="background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.3);color:#fbbf24;border-radius:6px;padding:4px 7px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:all 0.15s;" onmouseover="this.style.background='rgba(245,158,11,0.22)'" onmouseout="this.style.background='rgba(245,158,11,0.12)'"><span class='material-symbols-outlined' style='font-size:14px;'>undo</span></button>`
             : '';
         const editBtn = `<button onclick="window.editMasterRow('${d.id}')" title="Edit Master PO" style="background:rgba(96,165,250,0.1);border:1px solid rgba(96,165,250,0.3);color:#60a5fa;border-radius:6px;padding:4px 7px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:all 0.15s;" onmouseover="this.style.background='rgba(96,165,250,0.25)'" onmouseout="this.style.background='rgba(96,165,250,0.1)'"><span class='material-symbols-outlined' style='font-size:14px;'>edit</span></button>`;
-        const deleteBtn = d.status === 'pending'
+        const deleteBtn = isPending
             ? `<button onclick="window.deleteMasterRow('${d.id}','${esc(d.po_number)}')" title="Hapus Master PO" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.25);color:#f87171;border-radius:6px;padding:4px 7px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:all 0.15s;" onmouseover="this.style.background='rgba(239,68,68,0.2)'" onmouseout="this.style.background='rgba(239,68,68,0.08)'"><span class='material-symbols-outlined' style='font-size:14px;'>delete</span></button>`
             : '';
         const vendorName = (d.supplier_name && String(d.supplier_name).trim() !== '') ? String(d.supplier_name).trim() : (d.supplier || d.vendor_name || '—');
@@ -483,15 +484,17 @@ function renderMasterInspectionDetailRow(d, insps) {
 
         // Berkas (Files)
         const fileIcons = [];
-        if (insp.bonding_test_url) {
-            fileIcons.push(`<a href="${insp.bonding_test_url}" target="_blank" rel="noopener noreferrer"
+        const safeBondUrl = safeHref(insp.bonding_test_url);
+        if (safeBondUrl) {
+            fileIcons.push(`<a href="${safeBondUrl}" target="_blank" rel="noopener noreferrer"
                 style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;background:rgba(59,130,246,0.15);border:1px solid rgba(59,130,246,0.35);color:#60a5fa;text-decoration:none;transition:all 0.15s;"
                 title="Buka File Bonding Test di Google Drive">
                 <span class="material-symbols-outlined" style="font-size:14px;">science</span>
             </a>`);
         }
-        if (insp.evidence_url && insp.evidence_url !== insp.bonding_test_url) {
-            fileIcons.push(`<a href="${insp.evidence_url}" target="_blank" rel="noopener noreferrer"
+        const safeEvUrl = safeHref(insp.evidence_url);
+        if (safeEvUrl && insp.evidence_url !== insp.bonding_test_url) {
+            fileIcons.push(`<a href="${safeEvUrl}" target="_blank" rel="noopener noreferrer"
                 style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.35);color:#34d399;text-decoration:none;transition:all 0.15s;"
                 title="Buka Foto Bukti Kerusakan di Google Drive">
                 <span class="material-symbols-outlined" style="font-size:14px;">image</span>
@@ -1078,6 +1081,17 @@ window.filterPassAllLastBatch = function () {
 
 window.loadPassAllPreview = async function () {
     await loadMasterData();
+    if (!allUsers.length && !MATERIAL_TEST_MODE) {
+        try {
+            const uRes = await apiGetUsers();
+            allUsers = (uRes.data || []).map(u => ({
+                ...u,
+                name: u.display_name || u.name || u.nik || '',
+            }));
+        } catch (e) {
+            console.warn('Could not load users for Pass All PIC lookup:', e);
+        }
+    }
     window.applyPassAllDateFilter();
 };
 
@@ -1371,7 +1385,28 @@ function showToast(message, type = 'success') {
 }
 
 function esc(str) {
-    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function safeHref(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    try {
+        const parsed = new URL(raw, window.location.origin);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return esc(parsed.href);
+        }
+    } catch (_) { }
+    return '';
+}
+
+function toLocalDateStr(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -2015,10 +2050,10 @@ let allLeaderMonitorInspections = [];
 window.loadLeaderMonitorLog = async function () {
     const tbody = document.getElementById('leadermonitor-tbody');
     if (!tbody) return;
-    tbody.innerHTML = '<tr><td colspan="8" style="padding:48px;text-align:center;color:rgba(255,255,255,0.45);">Memuat data log...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" style="padding:48px;text-align:center;color:rgba(255,255,255,0.45);">Memuat data log...</td></tr>';
 
     const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = toLocalDateStr(today);
     const startEl = document.getElementById('leadermonitor-filter-start');
     const endEl = document.getElementById('leadermonitor-filter-end');
     if (startEl && !startEl.value) startEl.value = todayStr;
@@ -2052,7 +2087,6 @@ window.loadLeaderMonitorLog = async function () {
             ];
         } else {
             const result = await apiGetInspectionData({
-                approvedOnly: true,
                 limit: 5000,
             });
             allLeaderMonitorInspections = result.data || [];
@@ -2062,7 +2096,7 @@ window.loadLeaderMonitorLog = async function () {
     } catch (err) {
         console.error(err);
         showToast('Gagal memuat log leader: ' + err.message, 'error');
-        tbody.innerHTML = '<tr><td colspan="8" style="padding:48px;text-align:center;color:#f87171;">Gagal memuat data log.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" style="padding:48px;text-align:center;color:#f87171;">Gagal memuat data log.</td></tr>';
     }
 };
 
@@ -2089,6 +2123,8 @@ window.renderLeaderMonitorLog = function () {
 
         const fail = Number(item.qty_fail || item.no_qty) || 0;
         const hasDefects = fail > 0;
+        const stLower = String(item.status || '').toLowerCase().trim();
+        const isOnHold = stLower === 'in-progress' || stLower === 'in progress';
         const leaderApproved = item.approved_by_leader && item.approved_by_leader.trim().length > 0;
 
         if (statusVal === 'pending') {
@@ -2096,13 +2132,13 @@ window.renderLeaderMonitorLog = function () {
         } else if (statusVal === 'approved') {
             return hasDefects && leaderApproved;
         } else if (statusVal === 'autopass') {
-            return !hasDefects;
+            return !hasDefects && !isOnHold;
         }
         return true;
     });
 
     if (!filtered.length) {
-        tbody.innerHTML = '<tr><td colspan="8" style="padding:48px;text-align:center;color:rgba(255,255,255,0.45);">Tidak ada data monitoring yang sesuai filter.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" style="padding:48px;text-align:center;color:rgba(255,255,255,0.45);">Tidak ada data monitoring yang sesuai filter.</td></tr>';
         return;
     }
 
@@ -2125,28 +2161,34 @@ window.renderLeaderMonitorLog = function () {
             }
         }
 
+        const stLower = String(item.status || '').toLowerCase().trim();
+        const isOnHold = stLower === 'in-progress' || stLower === 'in progress';
         let statusBadge = '';
-        if (!hasDefects) {
-            statusBadge = '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:rgba(16,185,129,0.15);color:#34d399;border:1px solid rgba(16,185,129,0.3);display:inline-block;white-space:nowrap;">Auto-Pass</span>';
-        } else if (leaderApproved) {
+        if (hasDefects && leaderApproved) {
             statusBadge = '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:rgba(59,130,246,0.15);color:#60a5fa;border:1px solid rgba(59,130,246,0.3);display:inline-block;white-space:nowrap;">Approved</span>';
-        } else {
+        } else if (hasDefects) {
             statusBadge = '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:rgba(245,158,11,0.15);color:#fbbf24;border:1px solid rgba(245,158,11,0.3);display:inline-block;white-space:nowrap;">Pending Approval</span>';
+        } else if (isOnHold) {
+            statusBadge = '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:rgba(245,158,11,0.15);color:#fbbf24;border:1px solid rgba(245,158,11,0.3);display:inline-block;white-space:nowrap;">On Hold</span>';
+        } else {
+            statusBadge = '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:rgba(16,185,129,0.15);color:#34d399;border:1px solid rgba(16,185,129,0.3);display:inline-block;white-space:nowrap;">Auto-Pass</span>';
         }
 
         const approvedText = item.approved_by_leader || '<span style="color:rgba(255,255,255,0.35);font-style:italic;">—</span>';
 
         const badges = [];
-        if (item.bonding_test_url) {
-            badges.push(`<a href="${item.bonding_test_url}" target="_blank" rel="noopener noreferrer"
+        const safeBondUrl = safeHref(item.bonding_test_url);
+        if (safeBondUrl) {
+            badges.push(`<a href="${safeBondUrl}" target="_blank" rel="noopener noreferrer"
                 style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;background:rgba(59,130,246,0.15);border:1px solid rgba(59,130,246,0.35);color:#60a5fa;text-decoration:none;transition:all 0.15s;"
                 title="Lihat Berkas Bonding Test"
                 onmouseover="this.style.background='rgba(59,130,246,0.3)'" onmouseout="this.style.background='rgba(59,130,246,0.15)'">
                 <span class="material-symbols-outlined" style="font-size:15px;">science</span>
             </a>`);
         }
-        if (item.evidence_url && item.evidence_url !== item.bonding_test_url) {
-            badges.push(`<a href="${item.evidence_url}" target="_blank" rel="noopener noreferrer"
+        const safeEvUrl = safeHref(item.evidence_url);
+        if (safeEvUrl && item.evidence_url !== item.bonding_test_url) {
+            badges.push(`<a href="${safeEvUrl}" target="_blank" rel="noopener noreferrer"
                 style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.35);color:#34d399;text-decoration:none;transition:all 0.15s;"
                 title="Lihat Foto Bukti"
                 onmouseover="this.style.background='rgba(16,185,129,0.3)'" onmouseout="this.style.background='rgba(16,185,129,0.15)'">
@@ -2188,12 +2230,7 @@ window.renderLeaderMonitorLog = function () {
 };
 
 window.approveMaterialLeader = async function (id) {
-    let sessionUser = {};
-    try {
-        sessionUser = JSON.parse(localStorage.getItem('currentUser') || '{}');
-    } catch (_) { }
-
-    let leaderName = (sessionUser.displayName || sessionUser.name || sessionUser.nik || '').trim();
+    let leaderName = (currentUser?.name || currentUser?.display_name || currentUser?.nik || '').trim();
     if (!leaderName || leaderName.toUpperCase().includes('OPERATOR')) {
         leaderName = prompt('Masukkan Nama / NIK Leader yang menyetujui lot ini:', leaderName || 'Leader IQC');
     }
@@ -2226,7 +2263,7 @@ window.applyLeaderMonitorFilter = function () {
 
 window.resetLeaderMonitorFilter = function () {
     const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = toLocalDateStr(today);
     const startEl = document.getElementById('leadermonitor-filter-start');
     const endEl = document.getElementById('leadermonitor-filter-end');
     const statusSelect = document.getElementById('leadermonitor-filter-status');
@@ -2324,11 +2361,12 @@ window.submitClaim = async function () {
     try {
         if (MATERIAL_TEST_MODE) {
             await new Promise(r => setTimeout(r, 1000));
+            const oldPlanned = Number(claimTargetData.planned_qty) || 0;
             const idx = allMasterData.findIndex(m => m.row_idx === claimTargetData.row_idx);
-            if (idx >= 0) allMasterData[idx].planned_qty -= claimQty;
+            if (idx >= 0) allMasterData[idx].planned_qty = oldPlanned - claimQty;
             window.closeClaimModal();
             renderMasterTable();
-            showToast(`Klaim berhasil (simulasi): Qty dikurangi ${claimQty}. Planned Qty baru: ${claimTargetData.planned_qty - claimQty}`, 'success');
+            showToast(`Klaim berhasil (simulasi): Qty dikurangi ${claimQty}. Planned Qty baru: ${oldPlanned - claimQty}`, 'success');
             return;
         }
 

@@ -110,16 +110,16 @@ export function exportInspectionLogToExcel(data) {
         const ok = Number(r.ok) || 0;
         const noQty = Number(r.no_qty) || 0;
         const total = ok + noQty;
-        const passRate = total > 0 ? ((ok / total) * 100).toFixed(1) + '%' : '100%';
+        const passRate = total > 0 ? ((ok / total) * 100).toFixed(1) + '%' : '-';
         const supName = (r.supplier_name && String(r.supplier_name).trim() !== '') ? String(r.supplier_name).trim() : (r.supplier || r.vendor_name || '');
-        const matDesc = r.material_description || r.item_description || r.material_name || '';
+        const matDesc = r.item_description || r.material_description || '';
 
         return {
             ...r,
             no: idx + 1,
             po_no: r.po_no || r.po_number || '',
-            material_name: matDesc,
-            item_description: r.item_description || r.material_description || '',
+            material_name: r.material_name || '',
+            item_description: matDesc,
             supplier_name: supName,
             style: r.style || r.product_code || '',
             model_shoe: r.model_shoe || r.model_name || r.shoe_model || '',
@@ -151,9 +151,16 @@ export function exportClaimsToExcel(data) {
         'Alasan', 'No Referensi', 'Submitted By'
     ];
 
+    const formatLocalDateTime = (val) => {
+        if (!val) return '';
+        const dt = val instanceof Date ? val : new Date(val);
+        if (isNaN(dt.getTime())) return String(val).substring(0, 16).replace('T', ' ');
+        return dt.toLocaleDateString('id-ID') + ' ' + dt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    };
+
     const normalized = data.map(r => ({
         ...r,
-        created_at: r.created_at ? String(r.created_at).substring(0, 16).replace('T', ' ') : '',
+        created_at: formatLocalDateTime(r.created_at),
     }));
 
     exportToExcel(normalized, headers, labels, 'Claims', 'IQC_Claims');

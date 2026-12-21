@@ -62,9 +62,13 @@ function setupLogout() {
     });
 }
 
+function toLocalDateStr(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function setDefaultDates() {
     const today = new Date();
-    const fmt = d => d.toISOString().split('T')[0];
+    const fmt = d => toLocalDateStr(d);
     const minus = n => { const d = new Date(today); d.setDate(today.getDate() - n); return d; };
 
     document.getElementById('filter-end').value = fmt(today);
@@ -174,7 +178,7 @@ window.setPeriod = function (period) {
     });
 
     const today = new Date();
-    const fmt = d => d.toISOString().split('T')[0];
+    const fmt = d => toLocalDateStr(d);
     const minus = n => { const d = new Date(today); d.setDate(today.getDate() - n); return d; };
 
     const startEl = document.getElementById('filter-start');
@@ -192,26 +196,31 @@ window.setPeriod = function (period) {
 // ─── KPI CARDS ────────────────────────────────────────────────
 
 function updateKPICards() {
-    const totalInspect = filteredData.reduce((s, d) => s + (Number(d.qty_inspect) || 0), 0);
-    const totalFail = filteredData.reduce((s, d) => s + (Number(d.qty_fail) || 0), 0);
+    // Hanya hitung inspeksi selesai (status done; mock data tanpa status tetap dihitung)
+    const doneRows = filteredData.filter(d => !d.status || String(d.status).toLowerCase().trim() === 'done');
+    const qtyRows = doneRows.filter(d => (Number(d.qty_inspect) || 0) > 0);
+
+    const totalInspect = qtyRows.reduce((s, d) => s + (Number(d.qty_inspect) || 0), 0);
+    const totalFail = qtyRows.reduce((s, d) => s + (Number(d.qty_fail) || 0), 0);
     const totalPass = totalInspect - totalFail;
 
     const ftt = totalInspect > 0 ? (totalPass / totalInspect) * 100 : 0;
     const rejectRate = totalInspect > 0 ? (totalFail / totalInspect) * 100 : 0;
 
-    const totalPoInspected = filteredData.length;
-    const passPoCount = filteredData.filter(d => (Number(d.qty_fail) || 0) === 0).length;
-    const failPoCount = totalPoInspected - passPoCount;
+    const uniquePoSet = new Set(doneRows.map(d => (d.po_number || d.po_no || '').trim()).filter(Boolean));
+    const totalUniquePo = uniquePoSet.size;
+    const passPoCount = qtyRows.filter(d => (Number(d.qty_fail) || 0) === 0).length;
+    const failPoCount = qtyRows.length - passPoCount;
 
     const fttColor = ftt >= 95 ? '#16a34a' : ftt >= 85 ? '#d97706' : '#dc2626';
     const rejectColor = rejectRate <= 2 ? '#16a34a' : rejectRate <= 5 ? '#d97706' : '#dc2626';
 
-    setKPI('kpi-ftt', `${ftt.toFixed(1)}%`, `${totalPoInspected.toLocaleString('id-ID')} baris PO`, fttColor);
+    setKPI('kpi-ftt', `${ftt.toFixed(1)}%`, `${qtyRows.length.toLocaleString('id-ID')} inspeksi ber-qty`, fttColor);
     setKPI('kpi-reject', `${rejectRate.toFixed(2)}%`, `${totalFail.toLocaleString('id-ID')} unit fail`, rejectColor);
 
     const poSub = `${totalInspect.toLocaleString('id-ID')} total unit (${passPoCount} Pass | ${failPoCount} Fail)`;
-    setKPI('kpi-po', totalPoInspected.toLocaleString('id-ID'), poSub, null);
-    setKPI('kpi-qty', totalPoInspected.toLocaleString('id-ID'), poSub, null);
+    setKPI('kpi-po', totalUniquePo.toLocaleString('id-ID'), poSub, null);
+    setKPI('kpi-qty', totalInspect.toLocaleString('id-ID'), `${doneRows.length.toLocaleString('id-ID')} baris selesai`, null);
 }
 
 function setKPI(id, value, sub, color) {
@@ -232,12 +241,14 @@ function renderVendorChart() {
     const ctx = document.getElementById('chart-vendor');
     if (!ctx) return;
 
-    // Aggregate reject rate per vendor
+    // Aggregate reject rate per vendor (hanya inspeksi selesai & ber-qty)
     const vendorMap = {};
     filteredData.forEach(d => {
-        if (!vendorMap[d.vendor_name]) vendorMap[d.vendor_name] = { inspect: 0, fail: 0 };
-        vendorMap[d.vendor_name].inspect += d.qty_inspect;
-        vendorMap[d.vendor_name].fail += d.qty_fail;
+        if (d.status && String(d.status).toLowerCase().trim() !== 'done') return;
+        const vName = (d.vendor_name && String(d.vendor_name).trim()) || 'Tanpa Vendor';
+        if (!vendorMap[vName]) vendorMap[vName] = { inspect: 0, fail: 0 };
+        vendorMap[vName].inspect += d.qty_inspect;
+        vendorMap[vName].fail += d.qty_fail;
     });
 
     const labels = Object.keys(vendorMap).sort();
@@ -271,18 +282,22 @@ function renderFTTTrendChart() {
     const ctx = document.getElementById('chart-ftt-trend');
     if (!ctx) return;
 
-    // Group by date
+    // Group by ISO local date key (YYYY-MM-DD) agar bisa diurutkan kronologis
     const dateMap = {};
     filteredData.forEach(d => {
-        const dateKey = d.inspection_date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' });
-        if (!dateMap[dateKey]) dateMap[dateKey] = { inspect: 0, fail: 0 };
-        dateMap[dateKey].inspect += d.qty_inspect;
-        dateMap[dateKey].fail += d.qty_fail;
+        if (d.status && String(d.status).toLowerCase().trim() !== 'done') return;
+        if ((Number(d.qty_inspect) || 0) <= 0) return;
+        const dt = d.inspection_date;
+        const isoKey = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        if (!dateMap[isoKey]) dateMap[isoKey] = { dateObj: dt, inspect: 0, fail: 0 };
+        dateMap[isoKey].inspect += d.qty_inspect;
+        dateMap[isoKey].fail += d.qty_fail;
     });
 
-    const labels = Object.keys(dateMap);
-    const ftts = labels.map(dt => {
-        const grp = dateMap[dt];
+    const sortedKeys = Object.keys(dateMap).sort();
+    const labels = sortedKeys.map(k => dateMap[k].dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }));
+    const ftts = sortedKeys.map(k => {
+        const grp = dateMap[k];
         return grp.inspect > 0 ? ((grp.inspect - grp.fail) / grp.inspect) * 100 : 0;
     });
 
@@ -322,5 +337,10 @@ function renderFTTTrendChart() {
 // ─── UTILS ───────────────────────────────────────────────────
 
 function esc(str) {
-    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }

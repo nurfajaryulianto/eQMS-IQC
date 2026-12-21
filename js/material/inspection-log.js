@@ -23,8 +23,10 @@ export async function initInspectionLog() {
 }
 
 function setupFilters() {
-    const today = new Date().toISOString().split('T')[0];
-    const thirtyDays = new Date(Date.now() - 30 * 86400 * 1000).toISOString().split('T')[0];
+    const today = toLocalDateStr(new Date());
+    const thirtyDaysDate = new Date();
+    thirtyDaysDate.setDate(thirtyDaysDate.getDate() - 30);
+    const thirtyDays = toLocalDateStr(thirtyDaysDate);
 
     const startEl = document.getElementById('ilog-start');
     const endEl   = document.getElementById('ilog-end');
@@ -56,7 +58,7 @@ export async function loadInspectionLog(resetPage = true) {
     const paginEl    = document.getElementById('ilog-pagination');
 
     if (tbody) tbody.innerHTML = `
-        <tr><td colspan="10" style="padding:40px;text-align:center;color:#94a3b8;font-size:13px;">
+        <tr><td colspan="11" style="padding:40px;text-align:center;color:#94a3b8;font-size:13px;">
             <span class="material-symbols-outlined" style="font-size:28px;display:block;margin-bottom:8px;color:#34d399;">hourglass_top</span>
             Memuat data inspeksi...
         </td></tr>`;
@@ -106,8 +108,8 @@ export async function loadInspectionLog(resetPage = true) {
     } catch (err) {
         console.error('loadInspectionLog error:', err);
         if (tbody) tbody.innerHTML = `
-            <tr><td colspan="10" style="padding:40px;text-align:center;color:#f87171;">
-                Gagal memuat data: ${err.message}
+            <tr><td colspan="11" style="padding:40px;text-align:center;color:#f87171;">
+                Gagal memuat data: ${esc(err.message)}
             </td></tr>`;
     }
 }
@@ -146,45 +148,38 @@ function renderInspectionLog(data) {
             }
         }
 
-        // --- Inspector resolution:
-        // 1. Find all inspectors from app_users whose material_assignment matches this row's inspection_type / material_name
-        const matType = (d.inspection_type || '').toUpperCase().trim();
-        const matName = (d.material_name || '').toUpperCase().trim();
+        // --- Inspector resolution: prioritaskan inspector aktual dari row inspeksi
+        const rawNik = (d.inspector_nik || '').trim();
+        const actualName = nikToNameMap[rawNik] || d.inspector_name || rawNik;
+        let inspDisplay = actualName || '—';
+        let inspTitle = actualName || '—';
 
-        let assignedInspectors = [];
-        if (matType && matType !== 'RAW MATERIAL') {
-            assignedInspectors = appUsersList.filter(u => {
-                const uAssign = (u.material_assignment || '').toUpperCase();
-                return u.role === 'inspector' && (uAssign.includes(matType) || uAssign === 'ALL');
-            });
-        } else if (matName) {
-            // Check keywords from material name (e.g. LTH -> LEATHER, TXT -> TEXTILE)
-            let inferredType = '';
-            if (matName.includes('LTH') || matName.includes('LEATHER')) inferredType = 'LEATHER';
-            else if (matName.includes('TXT') || matName.includes('TEXTILE')) inferredType = 'TEXTILE';
-            else if (matName.includes('SYN') || matName.includes('PU') || matName.includes('SUEDE')) inferredType = 'SYNTHETIC';
-
-            if (inferredType) {
+        if (!actualName) {
+            const matType = (d.inspection_type || '').toUpperCase().trim();
+            const matName = (d.material_name || '').toUpperCase().trim();
+            let assignedInspectors = [];
+            if (matType && matType !== 'RAW MATERIAL') {
                 assignedInspectors = appUsersList.filter(u => {
                     const uAssign = (u.material_assignment || '').toUpperCase();
-                    return u.role === 'inspector' && (uAssign.includes(inferredType) || uAssign === 'ALL');
+                    return u.role === 'inspector' && (uAssign.includes(matType) || uAssign === 'ALL');
                 });
+            } else if (matName) {
+                let inferredType = '';
+                if (matName.includes('LTH') || matName.includes('LEATHER')) inferredType = 'LEATHER';
+                else if (matName.includes('TXT') || matName.includes('TEXTILE')) inferredType = 'TEXTILE';
+                else if (matName.includes('SYN') || matName.includes('PU') || matName.includes('SUEDE')) inferredType = 'SYNTHETIC';
+                if (inferredType) {
+                    assignedInspectors = appUsersList.filter(u => {
+                        const uAssign = (u.material_assignment || '').toUpperCase();
+                        return u.role === 'inspector' && (uAssign.includes(inferredType) || uAssign === 'ALL');
+                    });
+                }
             }
-        }
-
-        let inspDisplay = '—';
-        let inspTitle = '—';
-
-        if (assignedInspectors.length > 0) {
-            const names = assignedInspectors.map(u => (u.display_name || u.name || u.nik || '').trim()).filter(Boolean);
-            inspDisplay = names.join(', ');
-            inspTitle = names.join(' / ');
-        } else {
-            // Fallback: resolve inspector_nik to full name if exists
-            const rawNik = (d.inspector_nik || '').trim();
-            const resolvedName = nikToNameMap[rawNik] || d.inspector_name || rawNik;
-            inspDisplay = resolvedName || '—';
-            inspTitle = resolvedName || '—';
+            if (assignedInspectors.length > 0) {
+                const names = assignedInspectors.map(u => (u.display_name || u.name || u.nik || '').trim()).filter(Boolean);
+                inspDisplay = names.join(', ');
+                inspTitle = names.join(' / ');
+            }
         }
 
         const ok    = Number(d.ok)     || 0;
@@ -192,12 +187,22 @@ function renderInspectionLog(data) {
         const total = ok + noQty;
         const passRate = total > 0 ? ((ok / total) * 100).toFixed(0) + '%' : '—';
 
-        const statusUpper = String(d.status || '').toUpperCase().trim();
-        const isInspDone = statusUpper === 'DONE';
-        const statusColor = isInspDone ? '#34d399' : '#fbbf24';
-        const statusBg = isInspDone ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)';
-        const statusBorder = isInspDone ? 'rgba(16,185,129,0.3)' : 'rgba(245,158,11,0.3)';
-        const statusText = isInspDone ? 'PASSED' : 'ON HOLD';
+        const statusLower = String(d.status || '').toLowerCase().trim();
+        let statusColor = '#34d399';
+        let statusBg = 'rgba(16,185,129,0.15)';
+        let statusBorder = 'rgba(16,185,129,0.3)';
+        let statusText = 'PASSED';
+        if (statusLower === 'fail' || statusLower === 'failed' || noQty > 0) {
+            statusColor = '#f87171';
+            statusBg = 'rgba(239,68,68,0.15)';
+            statusBorder = 'rgba(239,68,68,0.3)';
+            statusText = 'REJECT/DEFECT';
+        } else if (statusLower === 'in-progress' || statusLower === 'in progress' || statusLower === 'pending') {
+            statusColor = '#fbbf24';
+            statusBg = 'rgba(245,158,11,0.15)';
+            statusBorder = 'rgba(245,158,11,0.3)';
+            statusText = 'ON HOLD';
+        }
 
         const typeBadge = (type) => {
             const rawType = (type || '').trim();
@@ -229,16 +234,18 @@ function renderInspectionLog(data) {
         };
 
         const badges = [];
-        if (d.bonding_test_url) {
-            badges.push(`<a href="${d.bonding_test_url}" target="_blank" rel="noopener noreferrer"
+        const safeBondUrl = safeHref(d.bonding_test_url);
+        if (safeBondUrl) {
+            badges.push(`<a href="${safeBondUrl}" target="_blank" rel="noopener noreferrer"
                 style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;background:rgba(59,130,246,0.15);border:1px solid rgba(59,130,246,0.35);color:#60a5fa;text-decoration:none;transition:all 0.15s;"
                 title="Buka Dokumen Bonding Test"
                 onmouseover="this.style.background='rgba(59,130,246,0.3)'" onmouseout="this.style.background='rgba(59,130,246,0.15)'">
                 <span class="material-symbols-outlined" style="font-size:15px;">science</span>
             </a>`);
         }
-        if (d.evidence_url && d.evidence_url !== d.bonding_test_url) {
-            badges.push(`<a href="${d.evidence_url}" target="_blank" rel="noopener noreferrer"
+        const safeEvUrl = safeHref(d.evidence_url);
+        if (safeEvUrl && d.evidence_url !== d.bonding_test_url) {
+            badges.push(`<a href="${safeEvUrl}" target="_blank" rel="noopener noreferrer"
                 style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.35);color:#34d399;text-decoration:none;transition:all 0.15s;"
                 title="Buka Foto Bukti"
                 onmouseover="this.style.background='rgba(16,185,129,0.3)'" onmouseout="this.style.background='rgba(16,185,129,0.15)'">
@@ -392,33 +399,33 @@ window.exportInspectionLog = async function() {
         // Load semua data (tanpa pagination) untuk export
         const result = await apiGetInspectionData({ ...currentFilters, page: 1, limit: 9999 });
         const enriched = (result.data || []).map(d => {
-            const matType = (d.inspection_type || '').toUpperCase().trim();
-            const matName = (d.material_name || '').toUpperCase().trim();
-            let assignedInspectors = [];
-            if (matType && matType !== 'RAW MATERIAL') {
-                assignedInspectors = appUsersList.filter(u => {
-                    const uAssign = (u.material_assignment || '').toUpperCase();
-                    return u.role === 'inspector' && (uAssign.includes(matType) || uAssign === 'ALL');
-                });
-            } else if (matName) {
-                let inferredType = '';
-                if (matName.includes('LTH') || matName.includes('LEATHER')) inferredType = 'LEATHER';
-                else if (matName.includes('TXT') || matName.includes('TEXTILE')) inferredType = 'TEXTILE';
-                else if (matName.includes('SYN') || matName.includes('PU') || matName.includes('SUEDE')) inferredType = 'SYNTHETIC';
-                if (inferredType) {
+            const rawNik = (d.inspector_nik || '').trim();
+            let inspName = nikToNameMap[rawNik] || d.inspector_name || rawNik;
+
+            if (!inspName) {
+                const matType = (d.inspection_type || '').toUpperCase().trim();
+                const matName = (d.material_name || '').toUpperCase().trim();
+                let assignedInspectors = [];
+                if (matType && matType !== 'RAW MATERIAL') {
                     assignedInspectors = appUsersList.filter(u => {
                         const uAssign = (u.material_assignment || '').toUpperCase();
-                        return u.role === 'inspector' && (uAssign.includes(inferredType) || uAssign === 'ALL');
+                        return u.role === 'inspector' && (uAssign.includes(matType) || uAssign === 'ALL');
                     });
+                } else if (matName) {
+                    let inferredType = '';
+                    if (matName.includes('LTH') || matName.includes('LEATHER')) inferredType = 'LEATHER';
+                    else if (matName.includes('TXT') || matName.includes('TEXTILE')) inferredType = 'TEXTILE';
+                    else if (matName.includes('SYN') || matName.includes('PU') || matName.includes('SUEDE')) inferredType = 'SYNTHETIC';
+                    if (inferredType) {
+                        assignedInspectors = appUsersList.filter(u => {
+                            const uAssign = (u.material_assignment || '').toUpperCase();
+                            return u.role === 'inspector' && (uAssign.includes(inferredType) || uAssign === 'ALL');
+                        });
+                    }
                 }
-            }
-
-            let inspName = '';
-            if (assignedInspectors.length > 0) {
-                inspName = assignedInspectors.map(u => (u.display_name || u.name || u.nik || '').trim()).filter(Boolean).join(', ');
-            } else {
-                const rawNik = (d.inspector_nik || '').trim();
-                inspName = nikToNameMap[rawNik] || d.inspector_name || rawNik;
+                if (assignedInspectors.length > 0) {
+                    inspName = assignedInspectors.map(u => (u.display_name || u.name || u.nik || '').trim()).filter(Boolean).join(', ');
+                }
             }
 
             return {
@@ -437,7 +444,28 @@ window.exportInspectionLog = async function() {
 
 // ─── HELPER ───────────────────────────────────────────────────
 function esc(str) {
-    return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function safeHref(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    try {
+        const parsed = new URL(raw, window.location.origin);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return esc(parsed.href);
+        }
+    } catch (_) { }
+    return '';
+}
+
+function toLocalDateStr(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 // ─── EDIT & DELETE INSPECTION ACTIONS ─────────────────────────
@@ -545,8 +573,10 @@ window.deleteInspectionRow = async function(id, poNo) {
 };
 
 window.resetInspectionLogFilters = function() {
-    const today = new Date().toISOString().split('T')[0];
-    const thirtyDays = new Date(Date.now() - 30 * 86400 * 1000).toISOString().split('T')[0];
+    const today = toLocalDateStr(new Date());
+    const thirtyDaysDate = new Date();
+    thirtyDaysDate.setDate(thirtyDaysDate.getDate() - 30);
+    const thirtyDays = toLocalDateStr(thirtyDaysDate);
     const startEl = document.getElementById('ilog-start');
     const endEl   = document.getElementById('ilog-end');
     const typeEl  = document.getElementById('ilog-type');

@@ -511,12 +511,32 @@ export async function apiGetInspectionLogs({
                     return tokens.every(t => text.includes(t));
                 });
 
-                const finalCandidates = matchedCandidates.length > 0 ? matchedCandidates : mdCandidates;
-                matchedMasterIds = finalCandidates.map(m => m.id).filter(Boolean);
-                matchedPoNumbers = [...new Set(finalCandidates.map(m => m.po_number).filter(Boolean))];
+                matchedMasterIds = matchedCandidates.map(m => m.id).filter(Boolean);
+                matchedPoNumbers = [...new Set(matchedCandidates.map(m => m.po_number).filter(Boolean))];
             }
         } catch (e) {
             console.warn('Lookup master_data for description search error:', e);
+        }
+    }
+
+    const orClauses = [];
+    if (isSearchingDesc) {
+        if (matchedMasterIds.length > 0) {
+            orClauses.push(`master_data_id.in.(${matchedMasterIds.join(',')})`);
+        }
+        if (matchedPoNumbers.length > 0) {
+            const safePos = matchedPoNumbers
+                .slice(0, 100)
+                .map(p => `"${String(p).replace(/"/g, '')}"`);
+            if (safePos.length > 0) {
+                orClauses.push(`po_no.in.(${safePos.join(',')})`);
+            }
+        }
+        const safeRaw = rawDesc.replace(/[,()"]/g, '').trim();
+        if (safeRaw) {
+            orClauses.push(`item_description.ilike.%${safeRaw}%`);
+            orClauses.push(`material_name.ilike.%${safeRaw}%`);
+            orClauses.push(`po_no.ilike.%${safeRaw}%`);
         }
     }
 
@@ -527,10 +547,10 @@ export async function apiGetInspectionLogs({
             .order('inspection_date', { ascending: false });
 
         if (startDate) {
-            q = q.gte('inspection_date', startDate + 'T00:00:00.000Z');
+            q = q.gte('inspection_date', startDate + 'T00:00:00+07:00');
         }
         if (endDate) {
-            q = q.lte('inspection_date', endDate + 'T23:59:59.999Z');
+            q = q.lte('inspection_date', endDate + 'T23:59:59.999+07:00');
         }
         if (inspectionType && inspectionType !== 'all') {
             q = q.ilike('inspection_type', inspectionType);
@@ -549,13 +569,13 @@ export async function apiGetInspectionLogs({
 
         // Filter berkas: has_files / has_bonding / has_evidence / no_files
         if (fileFilter === 'has_files') {
-            q = q.or('evidence_url.neq.,bonding_test_url.neq.');
+            q = q.or('and(evidence_url.not.is.null,evidence_url.neq.),and(bonding_test_url.not.is.null,bonding_test_url.neq.)');
         } else if (fileFilter === 'has_bonding') {
             q = q.not('bonding_test_url', 'is', null).neq('bonding_test_url', '');
         } else if (fileFilter === 'has_evidence') {
             q = q.not('evidence_url', 'is', null).neq('evidence_url', '');
         } else if (fileFilter === 'no_files') {
-            q = q.is('evidence_url', null).is('bonding_test_url', null);
+            q = q.or('evidence_url.is.null,evidence_url.eq.').or('bonding_test_url.is.null,bonding_test_url.eq.');
         }
 
         return q;
@@ -684,24 +704,36 @@ export async function apiConsolidateDuplicateInspections() {
     if (consolidatedOnce) return;
     consolidatedOnce = true;
     try {
-        const { data: rows } = await supabase
-            .from('material_inspections')
-            .select('*')
-            .order('created_at', { ascending: true });
+        const rows = await fetchSupabaseAll(() =>
+            supabase
+                .from('material_inspections')
+                .select('*')
+                .order('created_at', { ascending: true })
+        );
 
         if (!rows || rows.length <= 1) return;
+
+        const getStageKey = (r) => {
+            const t = String(r.inspection_type || '').toLowerCase();
+            if (t.includes('roll')) return 'rolling';
+            if (t.includes('lam')) return 'laminating';
+            if (t.includes('bond')) return 'bonding';
+            if (t.includes('raw') || !t) return 'raw';
+            return t.trim();
+        };
 
         const grouped = {};
         rows.forEach(r => {
             const po = (r.po_no || r.po_number || '').trim().toLowerCase();
             const mat = (r.material_name || '').trim().toLowerCase();
-            // Hanya kelompokkan jika ada master_data_id ATAU kombinasi PO + Material keduanya lengkap
+            const stage = getStageKey(r);
+            // Hanya kelompokkan duplikat dalam SATU tahap inspeksi yang sama agar tahap lain tidak terhapus
             if (r.master_data_id) {
-                const key = `md_${r.master_data_id}`;
+                const key = `md_${r.master_data_id}_${stage}`;
                 if (!grouped[key]) grouped[key] = [];
                 grouped[key].push(r);
             } else if (po && mat) {
-                const key = `po_${po}_${mat}`;
+                const key = `po_${po}_${mat}_${stage}`;
                 if (!grouped[key]) grouped[key] = [];
                 grouped[key].push(r);
             }
@@ -719,8 +751,18 @@ export async function apiConsolidateDuplicateInspections() {
                 );
                 if (!allSame) continue; // Jangan gabungkan jika material tidak identik
 
-                let primary = list.find(r => (Number(r.ok) > 0 || Number(r.no_qty) > 0 || (r.inspection_type || '').includes('Raw'))) || list[0];
-                const others = list.filter(r => r.id !== primary.id);
+                // Prioritaskan baris 'done' atau dengan qty inspeksi terbesar (terbaru jika seri)
+                const ranked = [...list].sort((a, b) => {
+                    const aDone = String(a.status || '').toLowerCase() === 'done' ? 1 : 0;
+                    const bDone = String(b.status || '').toLowerCase() === 'done' ? 1 : 0;
+                    if (bDone !== aDone) return bDone - aDone;
+                    const aQty = (Number(a.ok) || 0) + (Number(a.no_qty) || 0);
+                    const bQty = (Number(b.ok) || 0) + (Number(b.no_qty) || 0);
+                    if (bQty !== aQty) return bQty - aQty;
+                    return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+                });
+                const primary = ranked[0];
+                const others = ranked.slice(1);
 
                 let mergedBonding = primary.bonding_test_url || '';
                 let mergedEvidence = primary.evidence_url || '';
@@ -733,17 +775,23 @@ export async function apiConsolidateDuplicateInspections() {
                 let mergedNotes = primary.defect_notes || '';
 
                 others.forEach(o => {
-                    if (o.bonding_test_url) mergedBonding = o.bonding_test_url;
+                    if (o.bonding_test_url && !mergedBonding) mergedBonding = o.bonding_test_url;
                     if (o.evidence_url && !mergedEvidence) mergedEvidence = o.evidence_url;
-                    if (o.color_check_status) mergedColorStatus = o.color_check_status;
-                    if (o.color_check_result) mergedColorResult = o.color_check_result;
-                    if (o.packaging_status) mergedPkgStatus = o.packaging_status;
-                    if (o.packaging_reject_reason) mergedPkgReason = o.packaging_reject_reason;
-                    if (o.roll_inspection_flag) mergedRollFlag = o.roll_inspection_flag;
-                    if (o.roll_inspection_percentage) mergedRollPct = o.roll_inspection_percentage;
+                    if (o.color_check_status && !mergedColorStatus) mergedColorStatus = o.color_check_status;
+                    if (o.color_check_result && !mergedColorResult) mergedColorResult = o.color_check_result;
+                    if (o.packaging_status && !mergedPkgStatus) mergedPkgStatus = o.packaging_status;
+                    if (o.packaging_reject_reason && !mergedPkgReason) mergedPkgReason = o.packaging_reject_reason;
+                    if (o.roll_inspection_flag && !mergedRollFlag) mergedRollFlag = o.roll_inspection_flag;
+                    if (o.roll_inspection_percentage && !mergedRollPct) mergedRollPct = o.roll_inspection_percentage;
                     if (o.defect_notes && !mergedNotes.includes(o.defect_notes)) {
                         mergedNotes = mergedNotes ? `${mergedNotes}; ${o.defect_notes}` : o.defect_notes;
                     }
+                });
+
+                // Jangan hapus baris yang masih punya qty inspeksi berbeda dari primary
+                const safeToDelete = others.filter(o => {
+                    const oQty = (Number(o.ok) || 0) + (Number(o.no_qty) || 0);
+                    return oQty === 0;
                 });
 
                 await supabase.from('material_inspections').update({
@@ -759,8 +807,10 @@ export async function apiConsolidateDuplicateInspections() {
                     inspection_type: primary.inspection_type || 'Raw Material'
                 }).eq('id', primary.id);
 
-                const otherIds = others.map(o => o.id);
-                await supabase.from('material_inspections').delete().in('id', otherIds);
+                if (safeToDelete.length > 0) {
+                    const otherIds = safeToDelete.map(o => o.id);
+                    await supabase.from('material_inspections').delete().in('id', otherIds);
+                }
             }
         }
     } catch (e) {
@@ -1074,13 +1124,13 @@ export async function apiDeleteInspection(id) {
     if (insp) {
         let mdId = insp.master_data_id;
         if (!mdId && insp.po_no && insp.material_name) {
-            const { data: md } = await supabase
+            const { data: mdList } = await supabase
                 .from('material_master_data')
                 .select('id')
                 .eq('po_number', insp.po_no)
                 .eq('material_name', insp.material_name)
-                .maybeSingle();
-            if (md) mdId = md.id;
+                .limit(1);
+            if (mdList && mdList[0]) mdId = mdList[0].id;
         }
 
         if (mdId) {
@@ -1116,7 +1166,7 @@ export async function apiDeleteInspection(id) {
                         if (itype.includes('bonding') || (r.bonding_test_url && String(r.bonding_test_url).trim() !== '')) {
                             newBondDone = true;
                         }
-                        if (itype.includes('raw') || (Number(r.ok) || 0) + (Number(r.no_qty) || 0) > 0 || (r.evidence_url && String(r.evidence_url).trim() !== '')) {
+                        if (itype.includes('raw') || (Number(r.ok) || 0) + (Number(r.no_qty) || 0) > 0 || (!itype && r.evidence_url && String(r.evidence_url).trim() !== '')) {
                             newRawDone = true;
                         }
                     }
@@ -1204,7 +1254,7 @@ export async function apiCancelPassAll(masterDataId) {
                 if (itype.includes('bonding') || (r.bonding_test_url && String(r.bonding_test_url).trim() !== '')) {
                     newBondDone = true;
                 }
-                if (itype.includes('raw') || (Number(r.ok) || 0) + (Number(r.no_qty) || 0) > 0 || (r.evidence_url && String(r.evidence_url).trim() !== '')) {
+                if (itype.includes('raw') || (Number(r.ok) || 0) + (Number(r.no_qty) || 0) > 0 || (!itype && r.evidence_url && String(r.evidence_url).trim() !== '')) {
                     newRawDone = true;
                 }
             }
@@ -1269,11 +1319,11 @@ export async function apiPassAll(rowIds, adminNik, adminName, reason = '') {
 
     // Client-side self-healing: Sinkronisasikan item_description & supplier_name pada material_inspections yang baru dibuat
     try {
-        if (rowIds && rowIds.length > 0) {
+        if (cleanIds.length > 0) {
             const { data: mdRows } = await supabase
                 .from('material_master_data')
                 .select('id, material_name, material_description, supplier_name, supplier')
-                .in('id', rowIds);
+                .in('id', cleanIds);
 
             if (mdRows && mdRows.length > 0) {
                 for (const md of mdRows) {
@@ -1320,16 +1370,22 @@ export async function apiSubmitClaim({ masterDataId, claimQty, reason, refNumber
  * Ambil riwayat claims.
  */
 export async function apiGetClaims({ poNumber = '', limit = 200 } = {}) {
-    let query = supabase
-        .from('material_claims')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(limit);
+    const buildQuery = () => {
+        let query = supabase
+            .from('material_claims')
+            .select('*')
+            .order('created_at', { ascending: false });
+        if (poNumber) query = query.ilike('po_number', `%${poNumber}%`);
+        return query;
+    };
 
-    if (poNumber) query = query.ilike('po_number', `%${poNumber}%`);
+    if (limit <= 1000) {
+        const { data, error } = await buildQuery().limit(limit);
+        if (error) throw new Error(error.message);
+        return { data: data || [] };
+    }
 
-    const { data, error } = await query;
-    if (error) throw new Error(error.message);
+    const data = await fetchSupabaseAll(buildQuery, limit);
     return { data: data || [] };
 }
 
@@ -1383,15 +1439,20 @@ export async function apiSaveUser(userData) {
     }
 
     if (isNew) {
-        // Panggil Vercel serverless function
+        // Panggil Vercel serverless function dengan Bearer token session
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData?.session?.access_token || '';
+        const headers = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
         const res = await fetch('/api/create-user', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers,
             body: JSON.stringify({
                 nik,
                 display_name: name,
                 role,
-                password: userData.password,
+                password: (password && password.trim()) ? password.trim() : 'user123',
                 material_assignment: material_assignment || '',
                 module: 'material',
             }),
@@ -1550,7 +1611,7 @@ function normalizeRow(row) {
             if (colorStatus === 'YES' || colorStatus === 'NO' || pkgStatus === 'YES' || pkgStatus === 'NO') {
                 lamDone = true;
             }
-            if (itype.includes('raw') || total > 0 || (insp.evidence_url && String(insp.evidence_url).trim() !== '')) {
+            if (itype.includes('raw') || total > 0 || (!itype && insp.evidence_url && String(insp.evidence_url).trim() !== '')) {
                 rawDone = true;
             }
         }
@@ -1639,7 +1700,6 @@ function normalizeRow(row) {
         receive_number:       row.receive_number || '',
         uploaded_by:          row.uploaded_by || '',
         created_at:           row.created_at || '',
-        material_inspections: inspections,
     };
 }
 
@@ -1689,6 +1749,8 @@ function parseDateSafe(val) {
                 y = parts[2].length === 2 ? '20' + parts[2].padStart(2, '0') : parts[2];
                 if (Number(parts[0]) > 12) {
                     d = parts[0]; m = parts[1];
+                } else if (Number(parts[1]) > 12) {
+                    m = parts[0]; d = parts[1];
                 } else {
                     d = parts[0]; m = parts[1];
                 }

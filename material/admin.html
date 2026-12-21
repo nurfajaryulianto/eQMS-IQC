@@ -320,6 +320,77 @@
         .data-table tr:hover td {
             background: rgba(255, 255, 255, 0.02);
         }
+
+        /* Responsive layout & mobile-safe modals (Android 100dvh + pinned footer) */
+        .tabs-bar {
+            display: flex;
+            gap: 4px;
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            padding: 4px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            max-width: 100%;
+            width: fit-content;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            backdrop-filter: blur(8px);
+        }
+        .tabs-bar .tab-btn {
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .responsive-grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .responsive-grid-users {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+            align-items: start;
+        }
+        .material-modal-overlay {
+            height: 100dvh;
+            padding: 16px;
+            overflow: hidden;
+        }
+        .material-modal-box {
+            display: flex;
+            flex-direction: column;
+            max-height: calc(100dvh - 32px);
+            overflow: hidden;
+        }
+        .material-modal-header,
+        .material-modal-footer {
+            flex-shrink: 0;
+        }
+        .material-modal-form {
+            display: flex;
+            flex-direction: column;
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .material-modal-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+        }
+        .material-modal-footer button {
+            touch-action: manipulation;
+        }
+        @media (max-width: 900px) {
+            .responsive-grid-2,
+            .responsive-grid-users {
+                grid-template-columns: 1fr;
+            }
+            .tabs-bar {
+                width: 100%;
+            }
+        }
     </style>
 </head>
 
@@ -406,8 +477,7 @@
         </div>
 
         <!-- Tabs -->
-        <div
-            style="display:flex;gap:4px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);padding:4px;border-radius:12px;margin-bottom:20px;width:fit-content;backdrop-filter:blur(8px);">
+        <div class="tabs-bar thin-scroll">
             <button class="tab-btn active" id="tab-master" onclick="switchTab('master')">
                 <span class="material-symbols-outlined" style="font-size:16px;">table_view</span>
                 Master Data & Inspeksi
@@ -616,7 +686,7 @@
 
         <!-- ── TAB: UPLOAD ── -->
         <div id="panel-upload" style="display:none;">
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+            <div class="responsive-grid-2">
 
                 <!-- Generate Template -->
                 <div class="card">
@@ -868,7 +938,7 @@
 
         <!-- ── TAB: MANAGE USERS ── -->
         <div id="panel-users" style="display:none;">
-            <div style="display:grid;grid-template-columns: 2fr 1fr; gap:20px; align-items: start;">
+            <div class="responsive-grid-users">
                 <!-- Users Table Card -->
                 <div class="card">
                     <div class="card-header" style="justify-content:space-between;">
@@ -1019,10 +1089,10 @@
                                     style="display:block; font-size:11px; font-weight:700; color:rgba(255,255,255,0.5); text-transform:uppercase; letter-spacing:0.05em; margin-bottom:6px;">
                                     Password Login <span
                                         style="font-weight:400; color:rgba(255,255,255,0.4);">(opsional, default:
-                                        123456)</span>
+                                        user123)</span>
                                 </label>
                                 <input type="password" id="user-password" class="styled-input"
-                                    placeholder="Kosongkan jika ingin default: 123456">
+                                    placeholder="Kosongkan jika ingin default: user123">
                             </div>
 
                             <!-- Buttons -->
@@ -1137,9 +1207,6 @@
                     </table>
                 </div>
             </div>
-        </div>
-
-        
         </div>
 
         <!-- ── TAB: INSPECTION LOG ── -->
@@ -1366,12 +1433,12 @@
     </main>
 
     <!-- ── CLAIM MODAL ── -->
-    <div id="claim-modal"
+    <div id="claim-modal" class="material-modal-overlay"
         style="display:none;opacity:0;position:fixed;inset:0;z-index:300;background:rgba(0,0,0,0.7);backdrop-filter:blur(6px);align-items:center;justify-content:center;transition:opacity 0.2s;">
-        <div class="claim-modal-box"
-            style="background:#0d1a2e;border:1px solid rgba(255,255,255,0.12);border-radius:20px;padding:0;max-width:480px;width:90%;box-shadow:0 24px 60px rgba(0,0,0,0.6);transform:scale(0.95);transition:transform 0.2s;overflow:hidden;">
+        <div class="claim-modal-box material-modal-box"
+            style="background:#0d1a2e;border:1px solid rgba(255,255,255,0.12);border-radius:20px;padding:0;max-width:480px;width:95%;box-shadow:0 24px 60px rgba(0,0,0,0.6);transform:scale(0.95);transition:transform 0.2s;">
             <!-- Header -->
-            <div
+            <div class="material-modal-header"
                 style="background:rgba(239,68,68,0.08);border-bottom:1px solid rgba(239,68,68,0.2);padding:18px 24px;display:flex;align-items:center;justify-content:space-between;">
                 <div style="display:flex;align-items:center;gap:10px;">
                     <span class="material-symbols-outlined" style="color:#f87171;font-size:22px;">flag</span>
@@ -1385,7 +1452,7 @@
                     style="background:transparent;border:none;cursor:pointer;color:rgba(255,255,255,0.5);font-size:22px;line-height:1;padding:4px;">&#x2715;</button>
             </div>
             <!-- Body -->
-            <div style="padding:24px;display:flex;flex-direction:column;gap:16px;">
+            <div class="material-modal-body thin-scroll" style="padding:24px;display:flex;flex-direction:column;gap:16px;">
                 <!-- Material Info -->
                 <div
                     style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:14px;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
@@ -1460,8 +1527,8 @@
                 </p>
             </div>
             <!-- Footer -->
-            <div
-                style="padding:16px 24px;border-top:1px solid rgba(255,255,255,0.08);display:flex;gap:10px;justify-content:flex-end;">
+            <div class="material-modal-footer"
+                style="padding:16px 24px;border-top:1px solid rgba(255,255,255,0.08);display:flex;gap:10px;justify-content:flex-end;background:#0d1a2e;">
                 <button onclick="window.closeClaimModal()" class="btn-secondary"
                     style="padding:10px 20px;border-radius:10px;font-size:13px;font-weight:600;">Batal</button>
                 <button id="claim-submit-btn" onclick="window.submitClaim()" class="btn-gradient"
@@ -1473,10 +1540,10 @@
     </div>
 
     <!-- ── EDIT MASTER DATA MODAL ── -->
-    <div id="modal-edit-master" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);z-index:250;display:none;align-items:center;justify-content:center;padding:16px;opacity:0;transition:opacity 0.2s ease;">
-        <div class="edit-master-box" style="background:#0b1928;border:1px solid rgba(255,255,255,0.12);border-radius:20px;width:100%;max-width:620px;box-shadow:0 24px 64px rgba(0,0,0,0.6);transform:scale(0.95);transition:transform 0.2s ease;overflow:hidden;">
+    <div id="modal-edit-master" class="material-modal-overlay" style="position:fixed;inset:0;background:rgba(0,0,0,0.75);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);z-index:250;display:none;align-items:center;justify-content:center;opacity:0;transition:opacity 0.2s ease;">
+        <div class="edit-master-box material-modal-box" style="background:#0b1928;border:1px solid rgba(255,255,255,0.12);border-radius:20px;width:100%;max-width:620px;box-shadow:0 24px 64px rgba(0,0,0,0.6);transform:scale(0.95);transition:transform 0.2s ease;">
             <!-- Header -->
-            <div style="padding:20px 24px;border-bottom:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.02);">
+            <div class="material-modal-header" style="padding:20px 24px;border-bottom:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.02);">
                 <div style="display:flex;align-items:center;gap:10px;">
                     <div style="width:36px;height:36px;border-radius:10px;background:rgba(96,165,250,0.12);border:1px solid rgba(96,165,250,0.3);display:flex;align-items:center;justify-content:center;color:#60a5fa;">
                         <span class="material-symbols-outlined" style="font-size:20px;">edit_note</span>
@@ -1491,7 +1558,8 @@
                 </button>
             </div>
             <!-- Body -->
-            <form id="form-edit-master" onsubmit="window.saveEditMasterRow(event)" style="padding:24px;display:flex;flex-direction:column;gap:14px;max-height:70vh;overflow-y:auto;" class="thin-scroll">
+            <form id="form-edit-master" class="material-modal-form" onsubmit="window.saveEditMasterRow(event)">
+                <div class="material-modal-body thin-scroll" style="padding:24px;display:flex;flex-direction:column;gap:14px;">
                 <input type="hidden" id="edit-master-id">
                 
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
@@ -1536,8 +1604,9 @@
                     </div>
                 </div>
 
+                </div>
                 <!-- Footer -->
-                <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:12px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.08);">
+                <div class="material-modal-footer" style="display:flex;gap:10px;justify-content:flex-end;padding:16px 24px;border-top:1px solid rgba(255,255,255,0.08);background:#0b1928;">
                     <button type="button" onclick="window.closeEditMasterModal()" class="btn-secondary" style="padding:10px 20px;border-radius:10px;font-size:13px;font-weight:600;">Batal</button>
                     <button type="submit" id="btn-save-master-edit" class="btn-gradient" style="padding:10px 22px;border-radius:10px;font-size:13px;font-weight:700;display:flex;align-items:center;gap:6px;">
                         <span class="material-symbols-outlined" style="font-size:16px;">save</span>Simpan Perubahan
@@ -1548,9 +1617,9 @@
     </div>
 
     <!-- MODAL EDIT INSPECTION RECORD -->
-    <div id="modal-edit-inspection" class="modal-backdrop" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);backdrop-filter:blur(8px);z-index:9999;align-items:center;justify-content:center;padding:20px;">
-        <div style="background:#0f172a;border:1px solid rgba(255,255,255,0.15);border-radius:16px;width:100%;max-width:560px;overflow:hidden;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5);">
-            <div style="padding:16px 20px;border-bottom:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.02);">
+    <div id="modal-edit-inspection" class="modal-backdrop material-modal-overlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);backdrop-filter:blur(8px);z-index:9999;align-items:center;justify-content:center;">
+        <div class="material-modal-box" style="background:#0f172a;border:1px solid rgba(255,255,255,0.15);border-radius:16px;width:100%;max-width:560px;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5);">
+            <div class="material-modal-header" style="padding:16px 20px;border-bottom:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,0.02);">
                 <div style="display:flex;align-items:center;gap:10px;">
                     <span class="material-symbols-outlined" style="color:#60a5fa;font-size:22px;">edit_note</span>
                     <div>
@@ -1562,7 +1631,8 @@
                     <span class="material-symbols-outlined" style="font-size:20px;">close</span>
                 </button>
             </div>
-            <form id="form-edit-inspection" onsubmit="window.saveEditInspection(event)" style="padding:20px;display:flex;flex-direction:column;gap:14px;max-height:75vh;overflow-y:auto;">
+            <form id="form-edit-inspection" class="material-modal-form" onsubmit="window.saveEditInspection(event)">
+                <div class="material-modal-body thin-scroll" style="padding:20px;display:flex;flex-direction:column;gap:14px;">
                 <input type="hidden" id="edit-insp-id">
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                     <div>
@@ -1608,7 +1678,8 @@
                     <label style="font-size:11px;font-weight:600;color:rgba(255,255,255,0.6);display:block;margin-bottom:4px;">Link Bonding Test (Google Drive URL)</label>
                     <input type="url" id="edit-insp-bonding-url" class="styled-input" placeholder="https://drive.google.com/..." style="width:100%;padding:8px 10px;font-size:12px;border-radius:8px;">
                 </div>
-                <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08);">
+                </div>
+                <div class="material-modal-footer" style="display:flex;gap:10px;justify-content:flex-end;padding:14px 20px;border-top:1px solid rgba(255,255,255,0.08);background:#0f172a;">
                     <button type="button" onclick="window.closeEditInspectionModal()" class="btn-secondary" style="padding:9px 18px;border-radius:8px;font-size:12px;">Batal</button>
                     <button type="submit" class="btn-gradient" style="padding:9px 20px;border-radius:8px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:6px;">
                         <span class="material-symbols-outlined" style="font-size:15px;">save</span>Simpan Perubahan
@@ -1653,7 +1724,7 @@
             const btn = document.getElementById('claims-export-btn');
             if (btn) { btn.disabled = true; }
             try {
-                const { apiGetClaims } = await import('../js/material/api.js?v=20260921c');
+                const { apiGetClaims } = await import('../js/material/api.js');
                 const result = await apiGetClaims({ limit: 9999 });
                 exportClaimsToExcel(result.data || []);
             } catch (e) { alert('Gagal export: ' + e.message); }
@@ -1664,17 +1735,15 @@
     <script>
         // Tab switching (needs to be non-module for onclick)
         window.switchTab = function (tab) {
-            let role = null;
-            try {
-                const userRaw = localStorage.getItem('eqms_material_user');
-                if (userRaw) {
-                    const parsed = JSON.parse(userRaw);
-                    role = parsed.role;
-                }
-            } catch (e) { }
-
-            if (window.__currentUserRole) {
-                role = window.__currentUserRole;
+            let role = window.__currentUserRole || null;
+            if (!role) {
+                try {
+                    const sessRaw = sessionStorage.getItem('iqc_material_session_v1');
+                    if (sessRaw) {
+                        const parsed = JSON.parse(sessRaw);
+                        role = parsed?.role || null;
+                    }
+                } catch (e) { }
             }
 
             if ((role === 'supervisor' || role === 'manager') && tab !== 'leadermonitor') {

@@ -90,7 +90,7 @@ function getInProgressInspectionForPO(po, type) {
         const status = String(insp.status || '').toLowerCase().trim();
         const isMatch = itype.includes(keyword) || 
             (keyword === 'raw material' && (itype.includes('raw') || (!itype && !insp.rolling_inspection && !insp.bonding_test_url))) ||
-            (keyword === 'rolling' && (itype.includes('roll') || String(insp.rolling_inspection || '').toLowerCase() === 'yes')) ||
+            (keyword === 'rolling' && itype.includes('roll')) ||
             (keyword === 'laminating' && itype.includes('lam')) ||
             (keyword === 'bonding' && (itype.includes('bond') || Boolean(insp.bonding_test_url)));
         return isMatch && (status === 'in-progress' || status === 'in progress');
@@ -162,7 +162,7 @@ function getInProgressInspection(type) {
         const status = String(insp.status || '').toLowerCase().trim();
         const isMatch = itype.includes(keyword) || 
             (keyword === 'raw material' && (itype.includes('raw') || (!itype && !insp.rolling_inspection && !insp.bonding_test_url))) ||
-            (keyword === 'rolling' && (itype.includes('roll') || String(insp.rolling_inspection || '').toLowerCase() === 'yes')) ||
+            (keyword === 'rolling' && itype.includes('roll')) ||
             (keyword === 'laminating' && itype.includes('lam')) ||
             (keyword === 'bonding' && (itype.includes('bond') || Boolean(insp.bonding_test_url)));
         return isMatch && (status === 'in-progress' || status === 'in progress');
@@ -183,7 +183,7 @@ function getDoneInspection(type) {
         const status = String(insp.status || '').toLowerCase().trim();
         const isMatch = itype.includes(keyword) || 
             (keyword === 'raw material' && (itype.includes('raw') || (!itype && !insp.rolling_inspection && !insp.bonding_test_url))) ||
-            (keyword === 'rolling' && (itype.includes('roll') || String(insp.rolling_inspection || '').toLowerCase() === 'yes')) ||
+            (keyword === 'rolling' && itype.includes('roll')) ||
             (keyword === 'laminating' && itype.includes('lam')) ||
             (keyword === 'bonding' && (itype.includes('bond') || Boolean(insp.bonding_test_url)));
         return isMatch && status === 'done';
@@ -1697,51 +1697,39 @@ async function submitInspection() {
     const lamRollChk = document.getElementById('lam-roll-checkbox')?.checked ? 'Yes' : 'No';
     const lamRollPct = lamRollChk === 'Yes' ? (document.getElementById('lam-roll-percentage')?.value.trim() || '') : '';
 
-    let fileData = null;
-    let fileName = '';
-    let fileType = '';
-
-    if (isBonding && bondingFileEl && bondingFileEl.files.length > 0) {
-        if (loadingTxt) loadingTxt.textContent = 'Membaca file bonding test...';
-        const file = bondingFileEl.files[0];
-        fileName = file.name;
-        fileType = file.type;
-        try {
-            fileData = await new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(reader.result.split(',')[1]);
-                reader.onerror = error => reject(error);
-                reader.readAsDataURL(file);
-            });
-        } catch (err) {
-            loading.classList.remove('visible');
-            showToast('Gagal membaca file bonding test.', 'error');
-            return;
-        }
-    } else if (leaderSelect && leaderSelect.value && fileInput && fileInput.files.length > 0) {
-        if (loadingTxt) loadingTxt.textContent = 'Membaca file evidence...';
-        const file = fileInput.files[0];
-        fileName = file.name;
-        fileType = file.type;
-        try {
-            fileData = await new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(reader.result.split(',')[1]);
-                reader.onerror = error => reject(error);
-                reader.readAsDataURL(file);
-            });
-        } catch (err) {
-            loading.classList.remove('visible');
-            showToast('Gagal membaca file evidence.', 'error');
-            return;
-        }
-    }
-
-    if (loadingTxt) loadingTxt.textContent = 'Mengirim data ke server...';
-
-    const checkingStatus = isBonding ? 'done' : (document.getElementById('checking-status')?.value || 'done');
+    const checkingStatus = isBonding ? 'done' : (pendingIsStepDone ? 'done' : 'in-progress');
 
     try {
+        let fileData = null;
+        let fileName = '';
+        let fileType = '';
+
+        if (isBonding && bondingFileEl && bondingFileEl.files.length > 0) {
+            if (loadingTxt) loadingTxt.textContent = 'Membaca file bonding test...';
+            const file = bondingFileEl.files[0];
+            fileName = file.name;
+            fileType = file.type;
+            fileData = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result.split(',')[1]);
+                reader.onerror = () => reject(new Error('Gagal membaca file bonding test.'));
+                reader.readAsDataURL(file);
+            });
+        } else if (leaderSelect && leaderSelect.value && fileInput && fileInput.files.length > 0) {
+            if (loadingTxt) loadingTxt.textContent = 'Membaca file evidence...';
+            const file = fileInput.files[0];
+            fileName = file.name;
+            fileType = file.type;
+            fileData = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result.split(',')[1]);
+                reader.onerror = () => reject(new Error('Gagal membaca file evidence.'));
+                reader.readAsDataURL(file);
+            });
+        }
+
+        if (loadingTxt) loadingTxt.textContent = 'Mengirim data ke server...';
+
         if (MATERIAL_TEST_MODE) {
             await delay(1000);
             const idx = allPOData.findIndex(p => (selectedPO.id && p.id === selectedPO.id) || (p.po_number === selectedPO.po_number && p.material_name === selectedPO.material_name));
@@ -1884,13 +1872,15 @@ window.quickReleaseCurrentPO = async function () {
 
         const updatedPO = allPOData.find(p => (curPoId && p.id === curPoId) || p.po_number === curPoNum);
         if (updatedPO) {
-            let cardEl = document.querySelector(`.po-card[data-po-number="${updatedPO.po_number}"]`);
+            let cardEl = (updatedPO.id ? document.querySelector(`.po-card[data-id="${updatedPO.id}"]`) : null)
+                || document.querySelector(`.po-card[data-po-number="${updatedPO.po_number}"]`);
             if (!cardEl) {
                 const statusFilterEl = document.getElementById('status-filter');
                 if (statusFilterEl && statusFilterEl.value !== 'all') {
                     statusFilterEl.value = 'all';
                     filterPOList();
-                    cardEl = document.querySelector(`.po-card[data-po-number="${updatedPO.po_number}"]`);
+                    cardEl = (updatedPO.id ? document.querySelector(`.po-card[data-id="${updatedPO.id}"]`) : null)
+                        || document.querySelector(`.po-card[data-po-number="${updatedPO.po_number}"]`);
                 }
             }
             await selectPO(updatedPO, cardEl || document.createElement('div'));
@@ -1923,8 +1913,12 @@ window.resetForm = function (userTriggered = false) {
         if (el) el.value = '';
     });
 
-    const rollingCheck = document.getElementById('rolling-inspection');
-    if (rollingCheck) rollingCheck.checked = false;
+    const rollStatus = document.getElementById('rolling-inspect-status');
+    if (rollStatus) rollStatus.value = 'OK';
+    const rollPct = document.getElementById('rolling-inspect-percentage');
+    if (rollPct) rollPct.value = '10%';
+    const rollNotes = document.getElementById('rolling-inspect-notes');
+    if (rollNotes) rollNotes.value = '';
 
     const lamRollChk = document.getElementById('lam-roll-checkbox');
     if (lamRollChk) { lamRollChk.checked = false; toggleLamRollPercentage(); }
@@ -1934,7 +1928,7 @@ window.resetForm = function (userTriggered = false) {
     const lamRollPct = document.getElementById('lam-roll-percentage');
     if (lamRollPct) lamRollPct.value = '';
     const lamColorRes = document.getElementById('lam-color-result');
-    if (lamColorRes) lamColorRes.value = 'Color OK';
+    if (lamColorRes) lamColorRes.value = 'OK';
 
     const bondingFileEl = document.getElementById('bonding-file');
     if (bondingFileEl) bondingFileEl.value = '';
@@ -2003,7 +1997,8 @@ function esc(str) {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
