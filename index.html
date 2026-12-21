@@ -176,12 +176,84 @@
             }
         }
 
-        /* Ensure all modal overlays are strictly above header and mobile bottom navbar */
+        /* Ensure all modal overlays are strictly above header, page-wrapper, and mobile bottom navbar */
+        body.modal-open {
+            overflow: hidden !important;
+            overscroll-behavior: none;
+        }
+
         #inspection-item-modal,
         #subcont-session-detail-modal,
         #subcont-session-edit-modal,
         #reinspection-modal {
-            z-index: 100 !important;
+            position: fixed !important;
+            inset: 0 !important;
+            z-index: 1200 !important;
+            height: 100vh !important;
+            height: 100dvh !important;
+            overflow-y: auto !important;
+            overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        /* Solid modal card surface (fixes Android dual backdrop-filter & transparent footer overlap) */
+        #inspection-item-modal > div,
+        #subcont-session-detail-modal > div,
+        #subcont-session-edit-modal > div,
+        #reinspection-modal > div {
+            background: #0d1729 !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            border: 1px solid rgba(148, 163, 184, 0.25) !important;
+            max-height: calc(100vh - 24px) !important;
+            max-height: calc(100dvh - 24px) !important;
+            margin: auto 0;
+            display: flex !important;
+            flex-direction: column !important;
+            overflow: hidden !important;
+        }
+
+        #inspection-item-modal > div:hover,
+        #subcont-session-detail-modal > div:hover,
+        #subcont-session-edit-modal > div:hover,
+        #reinspection-modal > div:hover {
+            background: #0d1729 !important;
+        }
+
+        .eqms-modal-header {
+            flex-shrink: 0 !important;
+            position: relative;
+            z-index: 20;
+            background: #111f36 !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+        }
+
+        .eqms-modal-body {
+            flex: 1 1 0% !important;
+            min-height: 0 !important;
+            overflow-y: auto !important;
+            overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
+            position: relative;
+            z-index: 1;
+        }
+
+        .eqms-modal-footer {
+            flex-shrink: 0 !important;
+            position: relative;
+            z-index: 20;
+            background: #111f36 !important;
+            border-top: 1px solid rgba(255, 255, 255, 0.1) !important;
+            padding-bottom: calc(0.875rem + env(safe-area-inset-bottom, 0px)) !important;
+        }
+
+        .eqms-modal-footer button,
+        .eqms-modal-header button {
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+            position: relative;
+            z-index: 25;
         }
 
         /* Completely hide mobile bottom navbar whenever any modal is open */
@@ -2802,96 +2874,174 @@
             </main>
         </div>
 
-        <!-- MODAL DETAIL INSPEKSI SUBCONT -->
-        <div id="subcont-session-detail-modal"
-            class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs hidden p-4">
-            <div
-                class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-                <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-                    <div>
-                        <h3 id="subcont-modal-title" class="text-sm font-bold text-slate-900">Detail Sesi Inspeksi</h3>
-                        <p id="subcont-modal-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
-                    </div>
-                    <button onclick="document.getElementById('subcont-session-detail-modal').classList.add('hidden')"
-                        class="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
-                        <span class="material-symbols-outlined text-[20px]">close</span>
-                    </button>
-                </div>
-                <div class="p-6 space-y-4 max-h-[75vh] overflow-y-auto text-xs">
-                    <!-- Info Grid -->
-                    <div id="subcont-modal-info-grid"
-                        class="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100">
-                    </div>
+        <!-- SPA Navigation controller -->
+        <script>
+            window.toggleMobileDrawer = function () {
+                const drawer = document.getElementById('mobile-drawer');
+                if (drawer) {
+                    drawer.classList.toggle('hidden');
+                }
+            };
+            let analyticsReady = false;
+            let adminReady = false;
+            const VIEW_ROLES = {
+                'admin': ['admin'],
+                'leader-monitor': ['admin', 'supervisor', 'manager'],
+                'dashboard': ['inspector', 'auditor', 'supervisor', 'manager', 'admin'],
+                'analytics': ['supervisor', 'manager', 'admin']
+            };
+            function showView(name) {
+                const role = window.__eqmsUserRole;
+                if (role === 'vendor' && name !== 'inspection-result') {
+                    name = 'inspection-result';
+                } else if (VIEW_ROLES[name]) {
+                    if (!role || !VIEW_ROLES[name].includes(role)) return;
+                }
+                document.querySelectorAll('.app-view').forEach(v => v.classList.add('hidden'));
+                const view = document.getElementById('view-' + name);
+                if (view) view.classList.remove('hidden');
+                document.querySelectorAll('.nav-link').forEach(a => a.classList.toggle('active', a.dataset.view === name));
+                document.querySelectorAll('.sidenav-link').forEach(a => a.classList.toggle('active', a.dataset.view === name));
+                document.querySelectorAll('.mobile-nav-link').forEach(a => a.classList.toggle('active', a.dataset.view === name));
+                if (name === 'analytics' && !analyticsReady) {
+                    analyticsReady = true;
+                    import('./js/dashboard.js').then(m => m.initDashboard()).catch(e => console.error('Analytics init failed:', e));
+                }
+                if (name === 'leader-monitor') {
+                    import('./js/dashboard.js').then(m => m.initLeaderMonitor()).catch(e => console.error('Leader monitor init failed:', e));
+                }
+                if (name === 'admin' && !adminReady) {
+                    adminReady = true;
+                    import('./js/admin.js').then(m => m.initAdminPanel()).catch(e => console.error('Admin init failed:', e));
+                }
+                if (name === 'inspection-result') {
+                    if (typeof window.loadInspectionResults === 'function') window.loadInspectionResults();
+                }
+            }
 
-                    <!-- Defect Breakdown Table -->
-                    <div>
-                        <h4 class="font-bold text-slate-800 mb-2 flex items-center gap-1.5">
-                            <span class="material-symbols-outlined text-[16px] text-rose-500">list_alt</span>
-                            Rincian Temuan Defect
+            window.showView = showView;
+
+            // Helper: toggle collapsible sections
+            window.toggleElement = function (id) {
+                const el = document.getElementById(id);
+                const chevron = document.getElementById(id + '-chevron');
+                if (!el) return;
+                const isHidden = el.classList.toggle('hidden');
+                if (chevron) chevron.style.transform = isHidden ? '' : 'rotate(180deg)';
+            };
+        </script>
+        <!-- ====== MOBILE BOTTOM NAVIGATION (Gestalt Principle) ====== -->
+        <nav
+            class="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 shadow-lg flex items-center justify-around h-14 px-1 mobile-bottom-nav">
+            <button onclick="showView('dashboard')" data-view="dashboard"
+                class="mobile-nav-link active flex flex-col items-center justify-center flex-1 h-full text-slate-500 hover:text-blue-600 transition-colors cursor-pointer">
+                <span class="material-symbols-outlined text-[20px]">edit_document</span>
+                <span class="text-[10px] font-semibold mt-0.5">Form</span>
+            </button>
+            <button onclick="showView('analytics')" data-view="analytics"
+                class="mobile-nav-link flex flex-col items-center justify-center flex-1 h-full text-slate-500 hover:text-blue-600 transition-colors cursor-pointer">
+                <span class="material-symbols-outlined text-[20px]">bar_chart</span>
+                <span class="text-[10px] font-semibold mt-0.5">Dashboard</span>
+            </button>
+            <button onclick="showView('inspection-result')" data-view="inspection-result"
+                class="mobile-nav-link flex flex-col items-center justify-center flex-1 h-full text-slate-500 hover:text-blue-600 transition-colors cursor-pointer">
+                <span class="material-symbols-outlined text-[20px]">fact_check</span>
+                <span class="text-[10px] font-semibold mt-0.5">Result</span>
+            </button>
+        </nav>
+
+        <!-- SheetJS (XLSX) library for Client-Side Excel Export -->
+        <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+        <script src="js/script.js?v=20260921b" type="module"></script>
+    </div><!-- end .page-wrapper -->
+
+    <!-- Loading Overlay (outside .page-wrapper stacking context) -->
+    <div id="loading-overlay">
+        <div class="spinner"></div>
+    </div>
+
+    <!-- MODAL DETAIL INSPEKSI SUBCONT -->
+    <div id="subcont-session-detail-modal"
+        class="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-900/75 hidden p-3 sm:p-4">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col">
+            <div class="eqms-modal-header px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <div>
+                    <h3 id="subcont-modal-title" class="text-sm font-bold text-slate-900">Detail Sesi Inspeksi</h3>
+                    <p id="subcont-modal-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+                </div>
+                <button type="button" onclick="document.getElementById('subcont-session-detail-modal').classList.add('hidden')"
+                    class="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+            </div>
+            <div class="eqms-modal-body p-5 space-y-4 text-xs thin-scroll">
+                <div id="subcont-modal-info-grid"
+                    class="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100">
+                </div>
+                <div>
+                    <h4 class="font-bold text-slate-800 mb-2 flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px] text-rose-500">list_alt</span>
+                        Rincian Temuan Defect
+                    </h4>
+                    <div class="rounded-lg border border-slate-200 overflow-hidden">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                                <tr>
+                                    <th class="py-2 px-3">Komponen</th>
+                                    <th class="py-2 px-3 text-rose-600">Jenis Defect</th>
+                                    <th class="py-2 px-3 text-right">Qty</th>
+                                </tr>
+                            </thead>
+                            <tbody id="subcont-modal-defects-tbody" class="divide-y divide-slate-100">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div id="subcont-modal-evidence-box" class="hidden pt-2 border-t border-slate-100">
+                    <div class="flex items-center justify-between mb-2">
+                        <h4 class="font-bold text-slate-800 flex items-center gap-1.5">
+                            <span class="material-symbols-outlined text-[16px] text-emerald-600">image</span>
+                            Foto Evidence Inspeksi
                         </h4>
-                        <div class="rounded-lg border border-slate-200 overflow-hidden">
-                            <table class="w-full text-left text-xs">
-                                <thead class="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
-                                    <tr>
-                                        <th class="py-2 px-3">Komponen</th>
-                                        <th class="py-2 px-3 text-rose-600">Jenis Defect</th>
-                                        <th class="py-2 px-3 text-right">Qty</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="subcont-modal-defects-tbody" class="divide-y divide-slate-100">
-                                </tbody>
-                            </table>
-                        </div>
+                        <a id="subcont-modal-evidence-link" href="#" target="_blank" rel="noopener noreferrer"
+                            class="text-xs font-semibold text-emerald-600 hover:text-emerald-700 inline-flex items-center gap-1">
+                            Buka Ukuran Penuh <span class="material-symbols-outlined text-[14px]">open_in_new</span>
+                        </a>
                     </div>
-
-                    <!-- Evidence Photo Preview -->
-                    <div id="subcont-modal-evidence-box" class="hidden pt-2 border-t border-slate-100">
-                        <div class="flex items-center justify-between mb-2">
-                            <h4 class="font-bold text-slate-800 flex items-center gap-1.5">
-                                <span class="material-symbols-outlined text-[16px] text-emerald-600">image</span>
-                                Foto Evidence Inspeksi
-                            </h4>
-                            <a id="subcont-modal-evidence-link" href="#" target="_blank" rel="noopener noreferrer"
-                                class="text-xs font-semibold text-emerald-600 hover:text-emerald-700 inline-flex items-center gap-1">
-                                Buka Ukuran Penuh <span class="material-symbols-outlined text-[14px]">open_in_new</span>
-                            </a>
-                        </div>
-                        <div
-                            class="rounded-xl border border-slate-200 overflow-hidden bg-slate-900 flex items-center justify-center max-h-64">
-                            <img id="subcont-modal-evidence-img" src="" alt="Evidence Photo"
-                                class="max-h-64 object-contain">
-                        </div>
+                    <div class="rounded-xl border border-slate-200 overflow-hidden bg-slate-900 flex items-center justify-center max-h-64">
+                        <img id="subcont-modal-evidence-img" src="" alt="Evidence Photo" class="max-h-64 object-contain">
                     </div>
-                </div>
-                <div class="px-6 py-3 border-t border-slate-100 bg-slate-50 flex justify-end">
-                    <button onclick="document.getElementById('subcont-session-detail-modal').classList.add('hidden')"
-                        class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer">
-                        Tutup
-                    </button>
                 </div>
             </div>
+            <div class="eqms-modal-footer px-5 py-3 border-t border-slate-100 bg-slate-50 flex justify-end">
+                <button type="button" onclick="document.getElementById('subcont-session-detail-modal').classList.add('hidden')"
+                    class="px-4 py-2 min-h-[40px] bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer">
+                    Tutup
+                </button>
+            </div>
         </div>
+    </div>
 
-        <!-- MODAL EDIT INSPEKSI SUBCONT (Sheet 1 Session) -->
-        <div id="subcont-session-edit-modal"
-            class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs hidden p-4">
-            <div
-                class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-                <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-                    <div class="flex items-center gap-2">
-                        <span class="material-symbols-outlined text-blue-600 text-[20px]">edit_note</span>
-                        <div>
-                            <h3 class="text-sm font-bold text-slate-900">Edit Sesi Inspeksi Subcont</h3>
-                            <p id="subcont-edit-modal-subtitle" class="text-xs text-slate-500"></p>
-                        </div>
+    <!-- MODAL EDIT INSPEKSI SUBCONT (Sheet 1 Session) -->
+    <div id="subcont-session-edit-modal"
+        class="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-900/75 hidden p-3 sm:p-4">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col">
+            <div class="eqms-modal-header px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <div class="flex items-center gap-2">
+                    <span class="material-symbols-outlined text-blue-600 text-[20px]">edit_note</span>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900">Edit Sesi Inspeksi Subcont</h3>
+                        <p id="subcont-edit-modal-subtitle" class="text-xs text-slate-500"></p>
                     </div>
-                    <button type="button" onclick="window.closeEditSubcontModal()"
-                        class="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
-                        <span class="material-symbols-outlined text-[20px]">close</span>
-                    </button>
                 </div>
-                <form id="form-edit-subcont-session" onsubmit="window.saveEditSubcontSession(event)"
-                    class="p-6 space-y-3.5 max-h-[75vh] overflow-y-auto text-xs">
+                <button type="button" onclick="window.closeEditSubcontModal()"
+                    class="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+            </div>
+            <form id="form-edit-subcont-session" onsubmit="window.saveEditSubcontSession(event)"
+                class="flex flex-col flex-1 min-h-0 overflow-hidden text-xs">
+                <div class="eqms-modal-body p-5 space-y-3.5 thin-scroll">
                     <input type="hidden" id="edit-subcont-session-id">
                     <div class="grid grid-cols-2 gap-3">
                         <div>
@@ -2977,389 +3127,304 @@
                             class="w-full px-3 py-2 border border-slate-300 rounded-lg text-slate-900 focus:outline-emerald-500"
                             placeholder="https://drive.google.com/...">
                     </div>
-                    <div class="px-2 pt-3 border-t border-slate-100 flex justify-end gap-2">
-                        <button type="button" onclick="window.closeEditSubcontModal()"
-                            class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg cursor-pointer">
-                            Batal
-                        </button>
-                        <button type="submit"
-                            class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer flex items-center gap-1.5">
-                            <span class="material-symbols-outlined text-[16px]">save</span> Simpan Perubahan
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-
-        <!-- Loading Overlay -->
-        <div id="loading-overlay">
-            <div class="spinner"></div>
-        </div>
-
-        <!-- SPA Navigation controller -->
-        <script>
-            window.toggleMobileDrawer = function () {
-                const drawer = document.getElementById('mobile-drawer');
-                if (drawer) {
-                    drawer.classList.toggle('hidden');
-                }
-            };
-            let analyticsReady = false;
-            let adminReady = false;
-            const VIEW_ROLES = {
-                'admin': ['admin'],
-                'leader-monitor': ['admin', 'supervisor', 'manager'],
-                'dashboard': ['inspector', 'auditor', 'supervisor', 'manager', 'admin'],
-                'analytics': ['supervisor', 'manager', 'admin']
-            };
-            function showView(name) {
-                const role = window.__eqmsUserRole;
-                if (role === 'vendor' && name !== 'inspection-result') {
-                    name = 'inspection-result';
-                } else if (VIEW_ROLES[name]) {
-                    if (!role || !VIEW_ROLES[name].includes(role)) return;
-                }
-                document.querySelectorAll('.app-view').forEach(v => v.classList.add('hidden'));
-                const view = document.getElementById('view-' + name);
-                if (view) view.classList.remove('hidden');
-                document.querySelectorAll('.nav-link').forEach(a => a.classList.toggle('active', a.dataset.view === name));
-                document.querySelectorAll('.sidenav-link').forEach(a => a.classList.toggle('active', a.dataset.view === name));
-                document.querySelectorAll('.mobile-nav-link').forEach(a => a.classList.toggle('active', a.dataset.view === name));
-                if (name === 'analytics' && !analyticsReady) {
-                    analyticsReady = true;
-                    import('./js/dashboard.js').then(m => m.initDashboard()).catch(e => console.error('Analytics init failed:', e));
-                }
-                if (name === 'leader-monitor') {
-                    import('./js/dashboard.js').then(m => m.initLeaderMonitor()).catch(e => console.error('Leader monitor init failed:', e));
-                }
-                if (name === 'admin' && !adminReady) {
-                    adminReady = true;
-                    import('./js/admin.js').then(m => m.initAdminPanel()).catch(e => console.error('Admin init failed:', e));
-                }
-                if (name === 'inspection-result') {
-                    if (typeof window.loadInspectionResults === 'function') window.loadInspectionResults();
-                }
-            }
-
-            window.showView = showView;
-
-            // Helper: toggle collapsible sections
-            window.toggleElement = function (id) {
-                const el = document.getElementById(id);
-                const chevron = document.getElementById(id + '-chevron');
-                if (!el) return;
-                const isHidden = el.classList.toggle('hidden');
-                if (chevron) chevron.style.transform = isHidden ? '' : 'rotate(180deg)';
-            };
-        </script>
-        <!-- ====== MODAL: ADD/EDIT INSPECTION ITEM ====== -->
-        <div id="inspection-item-modal"
-            class="fixed inset-0 z-[100] hidden bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-            <div
-                class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col max-h-[86vh] sm:max-h-[90vh]">
-                <!-- Header -->
-                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-                    <h3 id="modal-item-title" class="text-base font-bold text-slate-900">Tambah Item Inspeksi</h3>
-                    <button type="button" id="modal-close-btn"
-                        class="text-slate-400 hover:text-slate-600 cursor-pointer">
-                        <span class="material-symbols-outlined text-[20px]">close</span>
+                </div>
+                <div class="eqms-modal-footer px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex justify-end gap-2">
+                    <button type="button" onclick="window.closeEditSubcontModal()"
+                        class="px-4 py-2 min-h-[40px] bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg cursor-pointer">
+                        Batal
+                    </button>
+                    <button type="submit"
+                        class="px-4 py-2 min-h-[40px] bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-lg cursor-pointer flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px]">save</span> Simpan Perubahan
                     </button>
                 </div>
+            </form>
+        </div>
+    </div>
 
-                <!-- Body -->
-                <div class="p-5 overflow-y-auto space-y-4 flex-1">
-                    <!-- Inspection Mode Selection (Single vs Bulk) -->
+    <!-- ====== MODAL: ADD/EDIT INSPECTION ITEM ====== -->
+    <div id="inspection-item-modal"
+        class="fixed inset-0 z-[1200] hidden bg-slate-900/75 flex items-center justify-center p-3 sm:p-4">
+        <div
+            class="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden flex flex-col">
+            <!-- Header -->
+            <div class="eqms-modal-header px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <h3 id="modal-item-title" class="text-base font-bold text-slate-900">Tambah Item Inspeksi</h3>
+                <button type="button" id="modal-close-btn"
+                    class="text-slate-400 hover:text-slate-600 cursor-pointer p-1">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+            </div>
+
+            <!-- Body -->
+            <div class="eqms-modal-body p-5 space-y-4 thin-scroll">
+                <!-- Inspection Mode Selection (Single vs Bulk) -->
+                <div>
+                    <label for="modal-inspection-mode"
+                        class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Tipe Inspeksi / Mode</label>
+                    <select id="modal-inspection-mode"
+                        class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none">
+                        <option value="single">Single Component (Standar)</option>
+                        <option value="bulk">Bulk Inspection (Multi-Component)</option>
+                    </select>
+                    <p id="modal-mode-hint" class="text-[11px] text-slate-400 mt-1 italic">Pilih 1 komponen untuk diinspeksi.</p>
+                </div>
+
+                <!-- Component Selection -->
+                <div>
+                    <label
+                        class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Component</label>
+                    <div id="modal-component-container" class="flex flex-wrap gap-1.5">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+
+                <!-- Process Selection -->
+                <div>
+                    <label
+                        class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Process</label>
+                    <div id="modal-process-container" class="flex flex-wrap gap-1.5">
+                        <span class="text-xs text-slate-400 italic">— Pilih component terlebih dahulu —</span>
+                    </div>
+                </div>
+
+                <!-- Quantities for this specific item -->
+                <div class="grid grid-cols-2 gap-3 pt-2">
                     <div>
-                        <label for="modal-inspection-mode"
-                            class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Tipe Inspeksi / Mode</label>
-                        <select id="modal-inspection-mode"
+                        <label for="modal-qty-incoming"
+                            class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Qty
+                            Incoming</label>
+                        <input type="number" id="modal-qty-incoming" min="0" value="0"
                             class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none">
-                            <option value="single">Single Component (Standar)</option>
-                            <option value="bulk">Bulk Inspection (Multi-Component)</option>
+                    </div>
+                    <div>
+                        <label for="modal-qty-inspect-mode"
+                            class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Qty
+                            Inspect Mode</label>
+                        <select id="modal-qty-inspect-mode"
+                            class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none">
+                            <option value="manual">Manual</option>
+                            <option value="percentage">Percentage (10%)</option>
+                            <option value="percent_1">Percentage (1%)</option>
+                            <option value="percent_5">Percentage (5%)</option>
+                            <option value="percent_20">Percentage (20%)</option>
+                            <option value="custom_pct">Custom Percentage (%)</option>
                         </select>
-                        <p id="modal-mode-hint" class="text-[11px] text-slate-400 mt-1 italic">Pilih 1 komponen untuk diinspeksi.</p>
-                    </div>
-
-                    <!-- Component Selection -->
-                    <div>
-                        <label
-                            class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Component</label>
-                        <div id="modal-component-container" class="flex flex-wrap gap-1.5">
-                            <!-- Populated by JS -->
-                        </div>
-                    </div>
-
-                    <!-- Process Selection -->
-                    <div>
-                        <label
-                            class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Process</label>
-                        <div id="modal-process-container" class="flex flex-wrap gap-1.5">
-                            <span class="text-xs text-slate-400 italic">— Pilih component terlebih dahulu —</span>
-                        </div>
-                    </div>
-
-                    <!-- Quantities for this specific item -->
-                    <div class="grid grid-cols-2 gap-3 pt-2">
-                        <div>
-                            <label for="modal-qty-incoming"
-                                class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Qty
-                                Incoming</label>
-                            <input type="number" id="modal-qty-incoming" min="0" value="0"
-                                class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none">
-                        </div>
-                        <div>
-                            <label for="modal-qty-inspect-mode"
-                                class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Qty
-                                Inspect Mode</label>
-                            <select id="modal-qty-inspect-mode"
-                                class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none">
-                                <option value="manual">Manual</option>
-                                <option value="percentage">Percentage (10%)</option>
-                                <option value="percent_1">Percentage (1%)</option>
-                                <option value="percent_5">Percentage (5%)</option>
-                                <option value="percent_20">Percentage (20%)</option>
-                                <option value="custom_pct">Custom Percentage (%)</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div class="grid grid-cols-2 gap-3">
-                        <div id="modal-custom-pct-container" class="hidden">
-                            <label for="modal-custom-pct"
-                                class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Custom
-                                % Value</label>
-                            <div class="relative">
-                                <input type="number" id="modal-custom-pct" min="0" max="100" step="0.1" value="10"
-                                    placeholder="e.g. 15"
-                                    class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 pr-7 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none">
-                                <span class="absolute right-3 top-2 text-xs text-slate-400 font-semibold">%</span>
-                            </div>
-                        </div>
-                        <div>
-                            <label for="modal-qty-inspect"
-                                class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Qty
-                                Inspect</label>
-                            <input type="number" id="modal-qty-inspect" min="0" value="0"
-                                class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none font-medium text-slate-900">
-                        </div>
-                    </div>
-
-                    <!-- Pass/Defect Grade Summary for this item -->
-                    <div class="pt-2">
-                        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Grade
-                            Summary</label>
-                        <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-100">
-                            <div class="flex flex-col items-center gap-1">
-                                <button type="button" id="modal-pass-inc-btn"
-                                    class="w-full bg-green-100 hover:bg-green-200 border border-green-300 text-green-800 text-xs font-semibold rounded-lg py-1.5 transition-colors cursor-pointer">Pass
-                                    (+1)</button>
-                                <div id="modal-pass-counter" class="text-xl font-bold text-green-700">0</div>
-                            </div>
-                            <div class="flex flex-col items-center gap-1">
-                                <button type="button" id="modal-defect-inc-btn"
-                                    class="w-full bg-red-100 hover:bg-red-200 border border-red-300 text-red-800 text-xs font-semibold rounded-lg py-1.5 transition-colors cursor-pointer">Defect
-                                    (+1)</button>
-                                <div id="modal-defect-counter" class="text-xl font-bold text-red-600">0</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Bulk Defect Attribution Target Selector (Active in Bulk Mode) -->
-                    <div id="modal-defect-target-container" class="hidden pt-2">
-                        <div class="flex items-center justify-between mb-1.5">
-                            <label class="text-xs font-bold text-amber-700 uppercase tracking-wider flex items-center gap-1">
-                                <span class="material-symbols-outlined text-[15px]">target</span>
-                                Target Komponen Defect
-                            </label>
-                            <span class="text-[11px] text-slate-500 italic">Pilih komponen yang ditemukan defect</span>
-                        </div>
-                        <div id="modal-defect-target-pills" class="flex flex-wrap gap-1.5 p-2 bg-amber-50/70 border border-amber-200 rounded-lg">
-                            <!-- Populated by JS -->
-                        </div>
-                    </div>
-
-                    <!-- Defect Logging for this item -->
-                    <div class="pt-2">
-                        <div class="flex items-center justify-between mb-1.5">
-                            <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider">Defect Catalog</label>
-                            <span id="modal-active-defect-component-label" class="text-xs font-medium text-slate-500 hidden">
-                                Target Defect: <strong class="text-blue-600" id="modal-active-comp-name"></strong>
-                            </span>
-                        </div>
-
-                        <!-- Defect Search & Category Filters -->
-                        <div class="space-y-2 mb-2">
-                            <!-- Quick Search Bar -->
-                            <div class="relative">
-                                <span class="material-symbols-outlined absolute left-2.5 top-2 text-[16px] text-slate-400">search</span>
-                                <input type="text" id="modal-defect-search" placeholder="Cari nama defect (e.g. stain, damage)..."
-                                    class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-xs pl-8 pr-7 py-1.5 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none">
-                                <button type="button" id="modal-defect-search-clear"
-                                    class="hidden absolute right-2 top-1.5 text-slate-400 hover:text-slate-600 cursor-pointer">
-                                    <span class="material-symbols-outlined text-[16px]">cancel</span>
-                                </button>
-                            </div>
-
-                            <!-- Category Tabs -->
-                            <div id="modal-defect-category-tabs" class="flex items-center gap-1 overflow-x-auto pb-0.5 text-xs">
-                                <button type="button" data-cat="all" class="modal-cat-btn px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-white transition-colors cursor-pointer">Semua</button>
-                                <button type="button" data-cat="critical" class="modal-cat-btn px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 text-red-700 hover:bg-red-50 border border-slate-200 transition-colors cursor-pointer">Critical</button>
-                                <button type="button" data-cat="major" class="modal-cat-btn px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 text-amber-700 hover:bg-amber-50 border border-slate-200 transition-colors cursor-pointer">Major</button>
-                                <button type="button" data-cat="minor" class="modal-cat-btn px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 text-blue-700 hover:bg-blue-50 border border-slate-200 transition-colors cursor-pointer">Minor</button>
-                            </div>
-                        </div>
-
-                        <!-- Defect Catalog Buttons Grid -->
-                        <div id="modal-defect-buttons"
-                            class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[160px] overflow-y-auto pr-1">
-                            <!-- Populated by JS -->
-                        </div>
-                    </div>
-
-                    <!-- Logged Defects List for this item -->
-                    <div class="pt-2">
-                        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Logged
-                            Defects</label>
-                        <div id="modal-logged-defects"
-                            class="text-xs text-slate-500 border border-slate-100 rounded-lg p-2 bg-slate-50 min-h-[50px] divide-y divide-slate-200">
-                            <!-- Populated by JS -->
-                        </div>
                     </div>
                 </div>
 
-                <!-- Footer -->
-                <div class="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2.5">
-                    <button type="button" id="modal-cancel-btn"
-                        class="px-4 py-2 border border-slate-200 text-slate-600 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors cursor-pointer">Batal</button>
-                    <button type="button" id="modal-save-item-btn"
-                        class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors cursor-pointer">Simpan
-                        Item</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- ====== MODAL: RE-INSPECTION (MAX 1X ON FAIL) ====== -->
-        <div id="reinspection-modal"
-            class="fixed inset-0 z-[100] hidden bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-            <div
-                class="bg-white rounded-xl shadow-2xl border border-rose-500/40 w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]">
-                <!-- Header -->
-                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <div class="grid grid-cols-2 gap-3">
+                    <div id="modal-custom-pct-container" class="hidden">
+                        <label for="modal-custom-pct"
+                            class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Custom
+                            % Value</label>
+                        <div class="relative">
+                            <input type="number" id="modal-custom-pct" min="0" max="100" step="0.1" value="10"
+                                placeholder="e.g. 15"
+                                class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 pr-7 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none">
+                            <span class="absolute right-3 top-2 text-xs text-slate-400 font-semibold">%</span>
+                        </div>
+                    </div>
                     <div>
-                        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
-                            <span class="material-symbols-outlined text-rose-400 text-[20px]">restart_alt</span>
-                            <span>Re-Inspection Lot Fail (Max 1x)</span>
-                        </h3>
-                        <p id="reinsp-modal-subtitle" class="text-[11px] text-slate-400 font-mono mt-0.5"></p>
+                        <label for="modal-qty-inspect"
+                            class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Qty
+                            Inspect</label>
+                        <input type="number" id="modal-qty-inspect" min="0" value="0"
+                            class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none font-medium text-slate-900">
                     </div>
-                    <button type="button" id="reinsp-close-btn"
-                        class="text-slate-400 hover:text-slate-600 cursor-pointer p-1">
-                        <span class="material-symbols-outlined text-[20px]">close</span>
-                    </button>
                 </div>
 
-                <!-- Body -->
-                <div class="p-5 overflow-y-auto space-y-4 flex-1 text-xs thin-scroll">
-                    <!-- Parent Lot Info -->
-                    <div id="reinsp-parent-info"
-                        class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 rounded-lg border border-slate-200 bg-slate-50">
-                    </div>
-
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                            <label for="reinsp-date"
-                                class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Tanggal Re-Inspection</label>
-                            <input type="date" id="reinsp-date"
-                                class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:outline-none">
-                        </div>
-                        <div>
-                            <label for="reinsp-qty-inspect"
-                                class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Qty Inspect</label>
-                            <input type="number" id="reinsp-qty-inspect" min="1" value="0"
-                                class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:outline-none">
-                        </div>
-                        <div>
-                            <label for="reinsp-status"
-                                class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Status Hasil</label>
-                            <select id="reinsp-status"
-                                class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:outline-none">
-                                <option value="Pass" selected>Pass (Lolos)</option>
-                                <option value="Fail">Fail (Gagal)</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <!-- Pass / Defect Counters -->
+                <!-- Pass/Defect Grade Summary for this item -->
+                <div class="pt-2">
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Grade
+                        Summary</label>
                     <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-100">
-                        <div class="flex flex-col items-center gap-0.5">
-                            <span class="text-[11px] font-semibold text-emerald-400 uppercase">Pass</span>
-                            <div id="reinsp-pass-counter" class="text-xl font-bold text-emerald-400">0</div>
+                        <div class="flex flex-col items-center gap-1">
+                            <button type="button" id="modal-pass-inc-btn"
+                                class="w-full bg-green-100 hover:bg-green-200 border border-green-300 text-green-800 text-xs font-semibold rounded-lg py-1.5 transition-colors cursor-pointer">Pass
+                                (+1)</button>
+                            <div id="modal-pass-counter" class="text-xl font-bold text-green-700">0</div>
                         </div>
-                        <div class="flex flex-col items-center gap-0.5">
-                            <span class="text-[11px] font-semibold text-rose-400 uppercase">Defect</span>
-                            <div id="reinsp-defect-counter" class="text-xl font-bold text-rose-400">0</div>
-                        </div>
-                    </div>
-
-                    <!-- Defect Catalog -->
-                    <div>
-                        <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Defect Catalog (Opsional jika ada temuan)</label>
-                        <div class="relative mb-2">
-                            <span class="material-symbols-outlined absolute left-2.5 top-2 text-[16px] text-slate-400">search</span>
-                            <input type="text" id="reinsp-defect-search" placeholder="Cari defect..."
-                                class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-xs pl-8 pr-3 py-1.5 focus:border-blue-500 focus:outline-none">
-                        </div>
-                        <div id="reinsp-defect-buttons"
-                            class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[140px] overflow-y-auto pr-1 thin-scroll">
-                        </div>
-                    </div>
-
-                    <!-- Logged Defects -->
-                    <div>
-                        <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Logged Defects</label>
-                        <div id="reinsp-logged-defects"
-                            class="text-xs text-slate-400 border border-slate-100 rounded-lg p-2 bg-slate-50 min-h-[44px] divide-y divide-slate-200">
+                        <div class="flex flex-col items-center gap-1">
+                            <button type="button" id="modal-defect-inc-btn"
+                                class="w-full bg-red-100 hover:bg-red-200 border border-red-300 text-red-800 text-xs font-semibold rounded-lg py-1.5 transition-colors cursor-pointer">Defect
+                                (+1)</button>
+                            <div id="modal-defect-counter" class="text-xl font-bold text-red-600">0</div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Footer -->
-                <div class="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2.5">
-                    <button type="button" id="reinsp-cancel-btn"
-                        class="px-4 py-2 border border-slate-200 text-slate-600 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors cursor-pointer">Batal</button>
-                    <button type="button" id="reinsp-submit-btn"
-                        class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors cursor-pointer flex items-center gap-1.5">
-                        <span class="material-symbols-outlined text-[16px]">check_circle</span>
-                        <span>Simpan Re-Inspection</span>
-                    </button>
+                <!-- Bulk Defect Attribution Target Selector (Active in Bulk Mode) -->
+                <div id="modal-defect-target-container" class="hidden pt-2">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="text-xs font-bold text-amber-700 uppercase tracking-wider flex items-center gap-1">
+                            <span class="material-symbols-outlined text-[15px]">target</span>
+                            Target Komponen Defect
+                        </label>
+                        <span class="text-[11px] text-slate-500 italic">Pilih komponen yang ditemukan defect</span>
+                    </div>
+                    <div id="modal-defect-target-pills" class="flex flex-wrap gap-1.5 p-2 bg-amber-50/70 border border-amber-200 rounded-lg">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+
+                <!-- Defect Logging for this item -->
+                <div class="pt-2">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider">Defect Catalog</label>
+                        <span id="modal-active-defect-component-label" class="text-xs font-medium text-slate-500 hidden">
+                            Target Defect: <strong class="text-blue-600" id="modal-active-comp-name"></strong>
+                        </span>
+                    </div>
+
+                    <!-- Defect Search & Category Filters -->
+                    <div class="space-y-2 mb-2">
+                        <!-- Quick Search Bar -->
+                        <div class="relative">
+                            <span class="material-symbols-outlined absolute left-2.5 top-2 text-[16px] text-slate-400">search</span>
+                            <input type="text" id="modal-defect-search" placeholder="Cari nama defect (e.g. stain, damage)..."
+                                class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-xs pl-8 pr-7 py-1.5 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none">
+                            <button type="button" id="modal-defect-search-clear"
+                                class="hidden absolute right-2 top-1.5 text-slate-400 hover:text-slate-600 cursor-pointer">
+                                <span class="material-symbols-outlined text-[16px]">cancel</span>
+                            </button>
+                        </div>
+
+                        <!-- Category Tabs -->
+                        <div id="modal-defect-category-tabs" class="flex items-center gap-1 overflow-x-auto pb-0.5 text-xs">
+                            <button type="button" data-cat="all" class="modal-cat-btn px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 text-white transition-colors cursor-pointer">Semua</button>
+                            <button type="button" data-cat="critical" class="modal-cat-btn px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 text-red-700 hover:bg-red-50 border border-slate-200 transition-colors cursor-pointer">Critical</button>
+                            <button type="button" data-cat="major" class="modal-cat-btn px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 text-amber-700 hover:bg-amber-50 border border-slate-200 transition-colors cursor-pointer">Major</button>
+                            <button type="button" data-cat="minor" class="modal-cat-btn px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 text-blue-700 hover:bg-blue-50 border border-slate-200 transition-colors cursor-pointer">Minor</button>
+                        </div>
+                    </div>
+
+                    <!-- Defect Catalog Buttons Grid -->
+                    <div id="modal-defect-buttons"
+                        class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[160px] overflow-y-auto pr-1">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+
+                <!-- Logged Defects List for this item -->
+                <div class="pt-2">
+                    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Logged
+                        Defects</label>
+                    <div id="modal-logged-defects"
+                        class="text-xs text-slate-500 border border-slate-100 rounded-lg p-2 bg-slate-50 min-h-[50px] divide-y divide-slate-200">
+                        <!-- Populated by JS -->
+                    </div>
                 </div>
             </div>
+
+            <!-- Footer -->
+            <div class="eqms-modal-footer px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2.5">
+                <button type="button" id="modal-cancel-btn"
+                    class="px-4 py-2 min-h-[42px] border border-slate-200 text-slate-600 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors cursor-pointer">Batal</button>
+                <button type="button" id="modal-save-item-btn"
+                    class="px-4 py-2 min-h-[42px] bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors cursor-pointer">Simpan
+                    Item</button>
+            </div>
         </div>
+    </div>
 
-        <!-- ====== MOBILE BOTTOM NAVIGATION (Gestalt Principle) ====== -->
-        <nav
-            class="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-slate-200 shadow-lg flex items-center justify-around h-14 px-1 mobile-bottom-nav">
-            <button onclick="showView('dashboard')" data-view="dashboard"
-                class="mobile-nav-link active flex flex-col items-center justify-center flex-1 h-full text-slate-500 hover:text-blue-600 transition-colors cursor-pointer">
-                <span class="material-symbols-outlined text-[20px]">edit_document</span>
-                <span class="text-[10px] font-semibold mt-0.5">Form</span>
-            </button>
-            <button onclick="showView('analytics')" data-view="analytics"
-                class="mobile-nav-link flex flex-col items-center justify-center flex-1 h-full text-slate-500 hover:text-blue-600 transition-colors cursor-pointer">
-                <span class="material-symbols-outlined text-[20px]">bar_chart</span>
-                <span class="text-[10px] font-semibold mt-0.5">Dashboard</span>
-            </button>
-            <button onclick="showView('inspection-result')" data-view="inspection-result"
-                class="mobile-nav-link flex flex-col items-center justify-center flex-1 h-full text-slate-500 hover:text-blue-600 transition-colors cursor-pointer">
-                <span class="material-symbols-outlined text-[20px]">fact_check</span>
-                <span class="text-[10px] font-semibold mt-0.5">Result</span>
-            </button>
-        </nav>
+    <!-- ====== MODAL: RE-INSPECTION (MAX 1X ON FAIL) ====== -->
+    <div id="reinspection-modal"
+        class="fixed inset-0 z-[1200] hidden bg-slate-900/75 flex items-center justify-center p-3 sm:p-4">
+        <div
+            class="bg-white rounded-xl shadow-2xl border border-rose-500/40 w-full max-w-lg overflow-hidden flex flex-col">
+            <!-- Header -->
+            <div class="eqms-modal-header px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <div>
+                    <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                        <span class="material-symbols-outlined text-rose-400 text-[20px]">restart_alt</span>
+                        <span>Re-Inspection Lot Fail (Max 1x)</span>
+                    </h3>
+                    <p id="reinsp-modal-subtitle" class="text-[11px] text-slate-400 font-mono mt-0.5"></p>
+                </div>
+                <button type="button" id="reinsp-close-btn"
+                    class="text-slate-400 hover:text-slate-600 cursor-pointer p-1">
+                    <span class="material-symbols-outlined text-[20px]">close</span>
+                </button>
+            </div>
 
-        <!-- SheetJS (XLSX) library for Client-Side Excel Export -->
-        <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-        <script src="js/script.js?v=20260921b" type="module"></script>
-    </div><!-- end .page-wrapper -->
+            <!-- Body -->
+            <div class="eqms-modal-body p-5 space-y-4 text-xs thin-scroll">
+                <!-- Parent Lot Info -->
+                <div id="reinsp-parent-info"
+                    class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 rounded-lg border border-slate-200 bg-slate-50">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label for="reinsp-date"
+                            class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Tanggal Re-Inspection</label>
+                        <input type="date" id="reinsp-date"
+                            class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="reinsp-qty-inspect"
+                            class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Qty Inspect</label>
+                        <input type="number" id="reinsp-qty-inspect" min="1" value="0"
+                            class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="reinsp-status"
+                            class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Status Hasil</label>
+                        <select id="reinsp-status"
+                            class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-sm px-3 py-2 focus:border-blue-500 focus:outline-none">
+                            <option value="Pass" selected>Pass (Lolos)</option>
+                            <option value="Fail">Fail (Gagal)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Pass / Defect Counters -->
+                <div class="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-100">
+                    <div class="flex flex-col items-center gap-0.5">
+                        <span class="text-[11px] font-semibold text-emerald-400 uppercase">Pass</span>
+                        <div id="reinsp-pass-counter" class="text-xl font-bold text-emerald-400">0</div>
+                    </div>
+                    <div class="flex flex-col items-center gap-0.5">
+                        <span class="text-[11px] font-semibold text-rose-400 uppercase">Defect</span>
+                        <div id="reinsp-defect-counter" class="text-xl font-bold text-rose-400">0</div>
+                    </div>
+                </div>
+
+                <!-- Defect Catalog -->
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Defect Catalog (Opsional jika ada temuan)</label>
+                    <div class="relative mb-2">
+                        <span class="material-symbols-outlined absolute left-2.5 top-2 text-[16px] text-slate-400">search</span>
+                        <input type="text" id="reinsp-defect-search" placeholder="Cari defect..."
+                            class="w-full rounded-md border border-slate-300 bg-white text-slate-900 text-xs pl-8 pr-3 py-1.5 focus:border-blue-500 focus:outline-none">
+                    </div>
+                    <div id="reinsp-defect-buttons"
+                        class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-[140px] overflow-y-auto pr-1 thin-scroll">
+                    </div>
+                </div>
+
+                <!-- Logged Defects -->
+                <div>
+                    <label class="block text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Logged Defects</label>
+                    <div id="reinsp-logged-defects"
+                        class="text-xs text-slate-400 border border-slate-100 rounded-lg p-2 bg-slate-50 min-h-[44px] divide-y divide-slate-200">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="eqms-modal-footer px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-end gap-2.5">
+                <button type="button" id="reinsp-cancel-btn"
+                    class="px-4 py-2 min-h-[42px] border border-slate-200 text-slate-600 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors cursor-pointer">Batal</button>
+                <button type="button" id="reinsp-submit-btn"
+                    class="px-4 py-2 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors cursor-pointer flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px]">check_circle</span>
+                    <span>Simpan Re-Inspection</span>
+                </button>
+            </div>
+        </div>
+    </div>
 </body>
 
 </html>
